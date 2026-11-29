@@ -1862,7 +1862,16 @@ async function startWhatsApp() {
 
 const active = complaintSessions.get(conversationKey); const quote = quoteSessions.get(conversationKey)
 
-      if (/^(cancel|stop|0|menu|back)$/i.test(normalized)) {
+      if (/^(stop|unsubscribe|opt out)$/i.test(normalized)) {
+        try {
+          await setBroadcastOptIn(from, false)
+          reply = '✅ तुमची ऑफर संदेशासाठीची संमती बंद केली आहे. यापुढे ऑफर पाठवले जाणार नाहीत.'
+        } catch (err) {
+          console.error('WhatsApp marketing opt-out failed:', String(err?.message || err))
+          reply = 'तुमची विनंती नोंदवता आली नाही. कृपया 7350060071 वर संपर्क करा.'
+        }
+        salesAssistantSessions.delete(conversationKey)
+      } else if (/^(cancel|0|menu|back)$/i.test(normalized)) {
         clearComplaintSession(conversationKey)
         serviceEnquirySessions.delete(conversationKey)
         saleMenuSessions.delete(conversationKey)
