@@ -103,6 +103,8 @@ let pairingCode = null
 let reconnecting = false
 let eventPollerStarted = false
 let eventProcessingInFlight = null
+let salesSchedulerTimer = null
+let salesSchedulerBusy = false
 let sosPollerStarted = false
 let sosPollInFlight = null
 let pairingReady = false
@@ -1456,6 +1458,83 @@ async function handleWhatsAppSalesMessage(conversationKey, customerPhone, messag
   return reply || fallbackSalesReply()
 }
 
+async function processSalesFollowupsAndOffers() {
+  if (!supabase || !sock || status !== 'connected' || salesSchedulerBusy) return
+  salesSchedulerBusy = true
+  try {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
+    const followups = await supabaseRestRequest('/sales_followups?select=id,phone,message_draft,scheduled_for&status=eq.approved&owner_approved=eq.true&consent_verified=eq.true&scheduled_for=lte.' + today + '&order=scheduled_for.asc&limit=50')
+    for (const item of Array.isArray(followups) ? followups : []) {
+      const phone = normalizeBroadcastPhone(item.phone)
+      try {
+        const contacts = await supabaseRestRequest('/whatsapp_broadcast_contacts?select=phone&phone=eq.' + encodeURIComponent(phone) + '&marketing_opt_in=eq.true&active=eq.true&opted_out_at=is.null&limit=1')
+        if (!Array.isArray(contacts) || !contacts.length) throw new Error('Customer marketing opt-in is missing or inactive')
+        const jid = recipientJid(phone)
+        if (!jid) throw new Error('WhatsApp recipient is blocked')
+        await sendText(jid, formatWhatsAppBranding(String(item.message_draft || '').slice(0, 3000)))
+        await supabaseRestRequest('/sales_followups?id=eq.' + encodeURIComponent(item.id), {
+          method: 'PATCH',
+          headers: { Prefer: 'return=minimal' },
+          body: JSON.stringify({ status: 'sent', sent_at: new Date().toISOString(), error_message: null, updated_at: new Date().toISOString() })
+        })
+      } catch (err) {
+        const errorMessage = String(err?.message || err).slice(0, 500)
+        await supabaseRestRequest('/sales_followups?id=eq.' + encodeURIComponent(item.id), {
+          method: 'PATCH',
+          headers: { Prefer: 'return=minimal' },
+          body: JSON.stringify({ status: 'failed', error_message: errorMessage, updated_at: new Date().toISOString() })
+        }).catch(() => {})
+        console.error('Approved sales follow-up failed:', JSON.stringify({ id: item.id, error: errorMessage }))
+      }
+    }
+
+    const offers = await supabaseRestRequest('/sales_offers?select=id,title,offer_details,valid_from,valid_until,segment_tags&status=eq.active&owner_approved=eq.true&valid_from=lte.' + today + '&valid_until=gte.' + today + '&limit=20')
+    for (const offer of Array.isArray(offers) ? offers : []) {
+      const prior = await supabaseRestRequest('/sales_offer_deliveries?select=phone&offer_id=eq.' + encodeURIComponent(offer.id) + '&limit=5000')
+      const attempted = new Set((Array.isArray(prior) ? prior : []).map((x) => normalizeBroadcastPhone(x.phone)))
+      const optedIn = await supabaseRestRequest('/whatsapp_broadcast_contacts?select=phone,name,tags&marketing_opt_in=eq.true&active=eq.true&opted_out_at=is.null&limit=500')
+      const tags = String(offer.segment_tags || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean)
+      const audience = (Array.isArray(optedIn) ? optedIn : []).filter((contact) => {
+        const phone = normalizeBroadcastPhone(contact.phone)
+        if (!phone || attempted.has(phone)) return false
+        return !tags.length || (Array.isArray(contact.tags) && tags.some((tag) => contact.tags.map((x) => String(x).toLowerCase()).includes(tag)))
+      })
+      for (const contact of audience) {
+        const phone = normalizeBroadcastPhone(contact.phone)
+        let deliveryStatus = 'sent', errorMessage = null
+        try {
+          const jid = recipientJid(phone)
+          if (!jid) throw new Error('WhatsApp recipient is blocked')
+          const message = '🔷 UNIQUE MARKET | खास ऑफर\n\n' + String(offer.title || '').slice(0, 160) + '\n' + String(offer.offer_details || '').slice(0, 1800) + '\n\nऑफर वैधता: ' + offer.valid_from + ' ते ' + offer.valid_until + '\nअधिक माहितीसाठी 7350060071 वर संपर्क करा.\n\nऑफर संदेश नको असल्यास STOP पाठवा.'
+          await sendText(jid, formatWhatsAppBranding(message))
+        } catch (err) {
+          deliveryStatus = 'failed'
+          errorMessage = String(err?.message || err).slice(0, 500)
+        }
+        await supabaseRestRequest('/sales_offer_deliveries?on_conflict=offer_id,phone', {
+          method: 'POST',
+          headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' },
+          body: JSON.stringify({ offer_id: offer.id, phone, status: deliveryStatus, sent_at: new Date().toISOString(), error_message: errorMessage })
+        }).catch((err) => console.error('Offer delivery record failed:', String(err?.message || err)))
+        if (deliveryStatus === 'failed') console.error('Approved offer delivery failed:', JSON.stringify({ offerId: offer.id, phone, error: errorMessage }))
+        await new Promise((resolve) => setTimeout(resolve, BROADCAST_DELAY_MS))
+      }
+    }
+  } catch (err) {
+    console.error('Sales reminder and offer poll failed:', String(err?.message || err))
+  } finally {
+    salesSchedulerBusy = false
+  }
+}
+
+function startSalesScheduler() {
+  if (salesSchedulerTimer) return
+  processSalesFollowupsAndOffers().catch((err) => console.error('Sales scheduler start failed:', String(err?.message || err)))
+  salesSchedulerTimer = setInterval(() => {
+    processSalesFollowupsAndOffers().catch((err) => console.error('Sales scheduler tick failed:', String(err?.message || err)))
+  }, 60000)
+}
+
 async function notifyStaffOfHandoff(customerPhone, customerText) {
   const staffJid = recipientJid(STAFF_PHONE_NUMBER)
   if (!staffJid || normalizeBroadcastPhone(STAFF_PHONE_NUMBER) === normalizeBroadcastPhone(customerPhone)) return false
@@ -2056,6 +2135,7 @@ const active = complaintSessions.get(conversationKey); const quote = quoteSessio
       startBusinessReminderPoller()
       startBankAmcReminderPoller()
       startTechnicianSosPoller()
+      startSalesScheduler()
       setTimeout(() => processTechnicianSosAlerts().catch(err => console.error('Initial Technician SOS processing failed:', String(err?.message || err))), 800)
       setTimeout(() => processNotificationEvents().catch(err => logger.error({ err: describeSupabaseError(err) }, 'initial event processing failed')), 500)
       console.log('WhatsApp connected')
