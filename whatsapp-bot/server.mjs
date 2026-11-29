@@ -13,6 +13,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
+import { isSalesIntent, salesCategoryFromMessage, generateSalesReply, fallbackSalesReply } from './sales-assistant.mjs'
 
 const PORT = Number(process.env.PORT || 10000)
 // On Render, use a mounted persistent disk path via WA_AUTH_DIR.
@@ -120,6 +121,7 @@ const complaintSessions = new Map()
 const quoteSessions = new Map()
 const serviceEnquirySessions = new Map()
 const saleMenuSessions = new Map()
+const salesAssistantSessions = new Map()
 
 // Isolated WhatsApp broadcast module. It uses its own Supabase table and
 // in-memory campaign session so existing complaint/quote flows remain untouched.
@@ -1372,6 +1374,88 @@ async function transcribeWhatsAppVoice(buffer, mimetype = 'audio/ogg') {
   return transcript
 }
 
+async function handleWhatsAppSalesMessage(conversationKey, customerPhone, messageText) {
+  const existing = salesAssistantSessions.get(conversationKey)
+  const history = existing?.history || []
+  let products = []
+  try {
+    const rows = await supabaseRestRequest('/products?select=name,brand,model,category,sale_rate,current_stock&sale_rate=not.is.null&current_stock=gt.0&limit=20')
+    products = Array.isArray(rows) ? rows : []
+  } catch (err) {
+    console.error('Sales catalog lookup failed:', String(err?.message || err))
+  }
+  let reply
+  try {
+    reply = await generateSalesReply({
+      text: messageText,
+      history,
+      products,
+      apiKey: GOOGLE_API_KEY,
+      model: GEMINI_TRANSCRIBE_MODEL
+    })
+  } catch (err) {
+    console.error('AI sales response failed:', String(err?.message || err))
+    reply = fallbackSalesReply()
+  }
+
+  const now = new Date().toISOString()
+  const category = salesCategoryFromMessage(messageText)
+  const nextHistory = [
+    ...history,
+    { role: 'user', parts: [{ text: String(messageText || '').slice(0, 600) }] },
+    { role: 'model', parts: [{ text: String(reply || '').slice(0, 600) }] }
+  ].slice(-6)
+  let leadId = existing?.leadId || null
+  try {
+    const payload = {
+      phone: normalizeBroadcastPhone(customerPhone),
+      category,
+      first_message: existing?.firstMessage || String(messageText || '').slice(0, 1200),
+      last_message: String(messageText || '').slice(0, 1200),
+      last_reply: String(reply || '').slice(0, 900),
+      message_count: Number(existing?.messageCount || 0) + 1,
+      last_message_at: now,
+      updated_at: now
+    }
+    if (leadId) {
+      await supabaseRestRequest('/whatsapp_sales_leads?id=eq.' + encodeURIComponent(leadId), {
+        method: 'PATCH',
+        headers: { Prefer: 'return=minimal' },
+        body: JSON.stringify(payload)
+      })
+    } else {
+      const rows = await supabaseRestRequest('/whatsapp_sales_leads', {
+        method: 'POST',
+        headers: { Prefer: 'return=representation' },
+        body: JSON.stringify({ ...payload, status: 'new' })
+      })
+      leadId = Array.isArray(rows) ? rows[0]?.id || null : null
+    }
+  } catch (err) {
+    console.error('WhatsApp sales lead save failed:', String(err?.message || err))
+  }
+
+  salesAssistantSessions.set(conversationKey, {
+    leadId,
+    firstMessage: existing?.firstMessage || String(messageText || '').slice(0, 1200),
+    history: nextHistory,
+    messageCount: Number(existing?.messageCount || 0) + 1,
+    updatedAt: now
+  })
+
+  if (!existing) {
+    try {
+      await notifyStaffOfHandoff(
+        String(customerPhone || '').replace(/\D/g, ''),
+        'AI SALES LEAD (' + category + ')\nCustomer WhatsApp: ' + String(customerPhone || '') + '\nRequirement: ' + String(messageText || '').slice(0, 1000) + '\nLead ID: ' + (leadId || 'saved without ID')
+      )
+    } catch (err) {
+      console.error('AI sales staff handoff failed:', String(err?.message || err))
+    }
+  }
+  return reply || fallbackSalesReply()
+}
+
 async function notifyStaffOfHandoff(customerPhone, customerText) {
   const staffJid = recipientJid(STAFF_PHONE_NUMBER)
   if (!staffJid || normalizeBroadcastPhone(STAFF_PHONE_NUMBER) === normalizeBroadcastPhone(customerPhone)) return false
@@ -1703,6 +1787,7 @@ const active = complaintSessions.get(conversationKey); const quote = quoteSessio
         clearComplaintSession(conversationKey)
         serviceEnquirySessions.delete(conversationKey)
         saleMenuSessions.delete(conversationKey)
+        salesAssistantSessions.delete(conversationKey)
         reply = '🔷 *UNIQUE MARKET*\n_CCTV | IT Security | Service & AMC_\n\nNamaskar! Aaple swagat aahe.\n\n1. Service / Complaint\n2. AMC\n3. CCTV / Sales\n4. Payment Query\n\nReply with 1, 2, 3 or 4.\n\n📞 *Contact: 7350060071*\n📍 Station Road, Hotel Rajdoot, Ichalkaranji.'
       } else if (quote) {
         const qty = Number.parseInt(text, 10)
@@ -1901,6 +1986,8 @@ const active = complaintSessions.get(conversationKey); const quote = quoteSessio
       } else if (isTechnicianSupportIntent(normalized)) {
         const supportReply = await answerTechnicianSupport(from, text)
         if (supportReply) reply = supportReply
+      } else if (!reply && (salesAssistantSessions.has(conversationKey) || isSalesIntent(text))) {
+        reply = await handleWhatsAppSalesMessage(conversationKey, from, text)
       } else if (!reply && /^(hi+|hello+|hey+|namaskar|नमस्कार)$/i.test(normalized)) {
         reply = '🔷 *UNIQUE MARKET*\n_CCTV | IT Security | Service & AMC_\n\n🙏 Namaskar! Aaple swagat aahe.\n\n1️⃣ *Service / Complaint*\n2️⃣ *AMC*\n3️⃣ *CCTV / Sales*\n4️⃣ *Payment Query*\n\n_Reply with 1, 2, 3 or 4._\n\n📞 *Contact: 7350060071*\n\n━━━━━━━━━━━━━━\n📍 *Station Road, Hotel Rajdoot, Ichalkaranji*\n_Thank you for choosing Unique Market._'
       } else if (normalized === '1') {
