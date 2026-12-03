@@ -743,3 +743,85 @@
   .shop-page .shop-help p{font-size:15px!important}
   .seo-page .seo-hero>p,.seo-section>p,.seo-grid article p{font-size:15px!important}
 }
+/* Brand contrast: retain Unique Market's teal across the new light surfaces */
+#root .premium-landing{
+  --cyan:#087f8c!important;
+  --cyan2:#0d6972!important;
+  --gold:#9b7a4f!important;
+  --muted:#68746f!important;
+}
+#root .premium-landing .company-logo span,
+#root .premium-landing .hero-copy h1 span,
+#root .premium-landing .company-kicker,
+#root .premium-landing .section-label,
+#root .premium-landing .service-icon,
+#root .premium-landing .service-card li:before,
+#root .premium-landing .service-card>a,
+#root .premium-landing .product-item span{
+  color:#087f8c!important;
+}
+#root .premium-landing .nav-shop{
+  border:1px solid #d8d3c8!important;
+  background:#fffefa!important;
+  color:#20332f!important;
+}
+#root .premium-landing .nav-portal,
+#root .premium-landing .cta-primary,
+#root .premium-landing .quick-enquiry-submit{
+  border-color:#087f8c!important;
+  background:#087f8c!important;
+  color:#fff!important;
+}
+#root .premium-landing .cta-secondary{
+  border-color:#d7d2c8!important;
+  background:#fffefa!important;
+  color:#20332f!important;
+}
+#root .premium-landing .service-icon{
+  border-color:#d5e5e4!important;
+  background:#edf5f4!important;
+}
+#root .premium-landing .contact-section .section-label{
+  color:#c6ddd7!important;
+}
+#root .premium-landing .contact-links a:first-child{
+  border-color:#087f8c!important;
+  background:#087f8c!important;
+}
+#root .premium-landing .company-stats span{
+  color:#68746f!important;
+}
+#root .premium-landing .company-kicker,
+#root .premium-landing .section-label,
+#root .premium-landing .panel-top,
+#root .premium-landing .company-navlinks a,
+#root .premium-landing .nav-shop,
+#root .premium-landing .nav-portal,
+#root .premium-landing .cta-primary,
+#root .premium-landing .cta-secondary,
+#root .premium-landing .hero-trust,
+#root .premium-landing .quick-enquiry-form input,
+#root .premium-landing .quick-enquiry-submit,
+#root .premium-landing .service-card>a,
+#root .premium-landing .area-list a,
+#root .premium-landing .area-list span,
+#root .premium-landing .about-points span,
+#root .premium-landing .contact-links a{font-size:14px!important}
+#root .premium-landing .quick-enquiry-subtitle,
+#root .premium-landing .section-head>p,
+#root .premium-landing .local-seo-copy,
+#root .premium-landing .service-card>p,
+#root .premium-landing .service-card li,
+#root .premium-landing .about-card p,
+#root .premium-landing .contact-section>div>p,
+#root .premium-landing .contact-card p,
+#root .premium-landing .company-footer p,
+#root .premium-landing .company-footer a:not(.company-logo){font-size:16px!important}
+#root .why-choose-unique .why-label{font-size:14px!important;color:#087f8c!important}
+#root .why-choose-unique .why-intro,
+#root .why-card p,
+#root .tech-section .tech-card p,
+#root .service-portal-card p{font-size:16px!important}
+#root .why-choose-unique h2 span,
+#root .tech-section .tech-card h3{color:#087f8c!important}
+#root .service-portal-eyebrow{font-size:14px!important;color:#087f8c!important}
