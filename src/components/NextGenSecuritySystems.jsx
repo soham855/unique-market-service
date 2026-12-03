@@ -1,9 +1,9 @@
 import React, { useEffect, useRef } from 'react'
 
 const systems = [
-  { icon: '🔒', title: 'Biometric Access', text: 'Advanced fingerprint and face recognition attendance & entry systems.' },
-  { icon: '📹', title: '4K Surveillance', text: 'High-definition night-vision cameras with remote mobile monitoring.' },
-  { icon: '⚡', title: 'Power Backup', text: 'Uninterrupted power supply integration for 24/7 security uptime.' }
+  { icon: '⌁', title: 'Access & Attendance', text: 'Biometric and access-control options for workplaces, matched to entry and attendance needs.' },
+  { icon: '◉', title: 'CCTV & Remote Viewing', text: 'Camera selection, recorder setup and mobile viewing planned around your site.' },
+  { icon: '↻', title: 'Networking & AMC', text: 'PoE, Wi-Fi, cabling, troubleshooting and maintenance support from a local team.' }
 ]
 
 export default function NextGenSecuritySystems() {
@@ -48,7 +48,7 @@ export default function NextGenSecuritySystems() {
       @media(max-width:600px){.tech-section{padding:60px 16px}.tech-section .section-heading{font-size:30px;margin-bottom:35px}.tech-section .cards-grid{grid-template-columns:1fr}.tech-section .tech-card{padding:28px}}
     `}</style>
     <div className='container'>
-      <h2 className='section-heading'>Next-Gen Security Systems</h2>
+      <h2 className='section-heading'>Security, connected from camera to control</h2>
       <div className='cards-grid'>
         {systems.map(system => <div className='tech-card' key={system.title}>
           <h3>{system.icon} {system.title}</h3>
