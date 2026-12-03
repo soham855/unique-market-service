@@ -869,3 +869,16 @@
   background:rgba(255,255,255,.1)!important;
   color:#fff!important;
 }
+
+/* Ensure both service-page actions remain readable on the dark hero */
+#root .seo-page .seo-actions a{
+  border:1px solid #087f8c!important;
+  border-radius:3px!important;
+  background:#087f8c!important;
+  color:#fff!important;
+}
+#root .seo-page .seo-actions a+a{
+  border-color:rgba(255,255,255,.42)!important;
+  background:transparent!important;
+  color:#fff!important;
+}
