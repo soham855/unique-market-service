@@ -49,7 +49,7 @@ export default function ServicePortalAnimation() {
           <input className='service-field' type='email' placeholder={mr ? 'ईमेल पत्ता' : 'Email address'} value={email} onChange={e=>setEmail(e.target.value)} required autoComplete='email' />
           <input className='service-field' type='password' placeholder={mr ? 'पासवर्ड' : 'Password'} value={password} onChange={e=>setPassword(e.target.value)} required autoComplete='current-password' />
           {error && <div className='service-error'>{error}</div>}
-          <button className='service-mini-btn' type='submit' disabled={loading}>{loading ? (mr ? 'साइन इन होत आहे…' : 'Signing in…') : (mr ? 'साइन इन →' : 'Sign In →')}</button>
+          <button className='service-mini-btn' type='submit' disabled={loading}>{loading ? (mr ? 'साइन इन होत आहे…' : 'Signing in…') : (mr ? 'साइन इन' : 'Sign In')}</button>
         </form>
       </div>
     </div>
