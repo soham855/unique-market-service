@@ -825,3 +825,47 @@
 #root .why-choose-unique h2 span,
 #root .tech-section .tech-card h3{color:#087f8c!important}
 #root .service-portal-eyebrow{font-size:14px!important;color:#087f8c!important}
+
+/* Keep the storefront on the same teal-and-ink brand system */
+#root .shop-page{
+  --shop-cyan:#087f8c!important;
+  --shop-cyan-soft:#dceeed!important;
+  --shop-gold:#9b7a4f!important;
+}
+#root .shop-page .shop-eyebrow,
+#root .shop-page .shop-hero h1 em,
+#root .shop-page .product-type,
+#root .shop-page .art-label span,
+#root .shop-page .art-caption span,
+#root .shop-page .saving,
+#root .shop-page .availability-badge{color:#087f8c!important}
+#root .shop-page .shop-eyebrow i{background:#087f8c!important}
+#root .shop-page .shop-primary,
+#root .shop-page .order-button,
+#root .shop-page .add-button,
+#root .shop-page .shop-help-actions a:first-child{
+  border-color:#087f8c!important;
+  background:#087f8c!important;
+  color:#fff!important;
+}
+#root .shop-page .shop-primary:hover,
+#root .shop-page .order-button:hover,
+#root .shop-page .add-button:hover{background:#0b6972!important}
+#root .shop-page .saving,
+#root .shop-page .availability-badge{
+  border:1px solid #c9e0de!important;
+  background:#edf5f4!important;
+}
+#root .shop-page .shop-benefits{
+  border:0!important;
+  border-radius:4px!important;
+  background:#20332f!important;
+  box-shadow:none!important;
+}
+#root .shop-page .shop-benefits b{color:#fff!important}
+#root .shop-page .shop-benefits small{color:#d3ddd7!important}
+#root .shop-page .benefit-icon{
+  border-color:rgba(255,255,255,.28)!important;
+  background:rgba(255,255,255,.1)!important;
+  color:#fff!important;
+}
