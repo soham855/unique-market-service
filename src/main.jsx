@@ -51,6 +51,7 @@ import NetworkAITool from './components/NetworkAITool'
 import TrackService from './components/TrackService'
 import TechnicianSupport from './components/TechnicianSupport'
 import './technician-support.css'
+import './public-site-redesign.css'
 import {initNativePushNotifications} from './lib/nativeNotifications'
 
 initGlitchTip()
