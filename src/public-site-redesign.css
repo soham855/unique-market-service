@@ -654,3 +654,92 @@
   .seo-section{padding:38px 20px!important}
   .seo-header{padding:12px 16px!important}
 }
+
+/* Readable type sizes and quiet, text-first actions */
+.premium-landing .company-kicker,
+.premium-landing .section-label,
+.premium-landing .panel-top,
+.premium-landing .company-navlinks a,
+.premium-landing .nav-shop,
+.premium-landing .nav-portal,
+.premium-landing .cta-primary,
+.premium-landing .cta-secondary{font-size:14px!important}
+.premium-landing .hero-copy>p,
+.premium-landing .quick-enquiry-subtitle,
+.premium-landing .section-head>p,
+.premium-landing .local-seo-copy,
+.premium-landing .service-card>p,
+.premium-landing .service-card li,
+.premium-landing .product-item strong,
+.premium-landing .about-card p,
+.premium-landing .contact-section>div>p,
+.premium-landing .contact-card p,
+.premium-landing .company-footer p,
+.premium-landing .company-footer a:not(.company-logo){font-size:16px!important}
+.premium-landing .hero-trust,
+.premium-landing .quick-enquiry-form input,
+.premium-landing .quick-enquiry-submit,
+.premium-landing .service-card>a,
+.premium-landing .area-list a,
+.premium-landing .area-list span,
+.premium-landing .about-points span,
+.premium-landing .contact-links a{font-size:14px!important}
+.premium-landing .company-stats span,
+.premium-landing .product-item small,
+.premium-landing .company-footer strong{font-size:12px!important}
+.why-choose-unique .why-label{font-size:14px!important}
+.why-choose-unique .why-intro,
+.why-card p,
+.tech-section .tech-card p,
+.service-portal-card p,
+.service-signin-sub{font-size:16px!important}
+.why-card h3,
+.tech-section .tech-card h3,
+.service-portal-btn{font-size:14px!important}
+.shop-page .shop-hero-copy>p,
+.shop-page .catalog-heading p,
+.shop-page .product-copy li,
+.shop-page .shop-help p,
+.shop-page .order-caption,
+.shop-page .empty-bag p{font-size:16px!important}
+.shop-page .shop-primary,
+.shop-page .shop-secondary,
+.shop-page .filter-pills button,
+.shop-page .add-button,
+.shop-page .stock-button,
+.shop-page .order-button,
+.shop-page .shop-nav nav a{font-size:14px!important}
+.shop-page .shop-proof,
+.shop-page .shop-benefits small,
+.shop-page .product-type{font-size:14px!important}
+.shop-page .price-note,
+.shop-page .price-source-note,
+.shop-page .product-count,
+.shop-page .shop-topline{font-size:12px!important}
+.seo-page .seo-badge,
+.seo-page .seo-actions a,
+.seo-page .seo-login{font-size:14px!important}
+.seo-page .seo-hero>p,
+.seo-section>p,
+.seo-grid article p{font-size:16px!important}
+.seo-grid article strong,
+.seo-links a{font-size:14px!important}
+@media(max-width:640px){
+  .premium-landing .company-navlinks a,
+  .premium-landing .nav-shop,
+  .premium-landing .nav-portal,
+  .premium-landing .cta-primary,
+  .premium-landing .cta-secondary{font-size:13px!important}
+  .premium-landing .hero-copy>p,
+  .premium-landing .section-head>p,
+  .premium-landing .service-card>p,
+  .premium-landing .service-card li,
+  .premium-landing .about-card p,
+  .premium-landing .contact-section>div>p,
+  .premium-landing .contact-card p{font-size:15px!important}
+  .shop-page .shop-hero-copy>p,
+  .shop-page .catalog-heading p,
+  .shop-page .product-copy li,
+  .shop-page .shop-help p{font-size:15px!important}
+  .seo-page .seo-hero>p,.seo-section>p,.seo-grid article p{font-size:15px!important}
+}
