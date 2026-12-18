@@ -125,7 +125,7 @@ class _TechnicianSessionGateState extends State<TechnicianSessionGate> {
         if(mounted)setState((){loading=false;allowed=false;});
         return;
       }
-      if(mounted)setState(()=>{loading=false,allowed=true});
+      if(mounted)setState((){loading=false;allowed=true;});
     }catch(e){
       debugPrint('TECHNICIAN_SESSION_CHECK_FAILED: $e');
       if(mounted)setState((){loading=false;allowed=false;});
