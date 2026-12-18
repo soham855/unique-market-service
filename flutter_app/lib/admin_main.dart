@@ -97,7 +97,7 @@ class _AdminSessionGateState extends State<AdminSessionGate>{
         if(mounted)setState((){loading=false;allowed=false;error='This login is not registered as an Admin account.';});
         return;
       }
-      if(mounted)setState(()=>{loading=false,allowed=true});
+      if(mounted)setState((){loading=false;allowed=true;});
     }catch(e){
       if(mounted)setState((){loading=false;error='Could not verify administrator access. Check your connection and retry.';});
     }
