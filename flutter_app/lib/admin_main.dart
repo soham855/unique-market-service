@@ -87,6 +87,7 @@ class _AdminSessionGateState extends State<AdminSessionGate>{
   String? error;
   @override void initState(){super.initState();_check();}
   Future<void> _check()async{
+    if(mounted)setState((){loading=true;error=null;});
     final client=Supabase.instance.client;
     final session=client.auth.currentSession;
     if(session==null){if(mounted)setState(()=>loading=false);return;}
@@ -104,7 +105,7 @@ class _AdminSessionGateState extends State<AdminSessionGate>{
   }
   @override Widget build(BuildContext context){
     if(loading)return const Scaffold(body:Center(child:CircularProgressIndicator()));
-    if(error!=null)return Scaffold(body:Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[Text(error!,textAlign:TextAlign.center),const SizedBox(height:16),FilledButton(onPressed:()=>setState((){loading=true;error=null;}),child:const Text('RETRY'))]))));
+    if(error!=null)return Scaffold(body:Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[Text(error!,textAlign:TextAlign.center),const SizedBox(height:16),FilledButton(onPressed:_check,child:const Text('RETRY'))]))));
     return allowed?const AdminHomePage():const AdminLoginPage();
   }
 }
