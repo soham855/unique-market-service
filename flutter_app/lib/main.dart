@@ -144,10 +144,10 @@ class _SessionGateState extends State<SessionGate>{
   String? error;
   @override void initState(){super.initState();check();}
   Future<void> check()async{
-    if(mounted)setState(()=>{loading=true,error=null});
+    if(mounted)setState((){loading=true;error=null;});
     final client=Supabase.instance.client;
     final session=client.auth.currentSession;
-    if(session==null){if(mounted)setState(()=>{loading=false,allowed=false});return;}
+    if(session==null){if(mounted)setState((){loading=false;allowed=false;});return;}
     try {
       final prefs=await SharedPreferences.getInstance();
       final remember=prefs.getBool('remember_me')??true;
@@ -155,16 +155,16 @@ class _SessionGateState extends State<SessionGate>{
       if(!remember || (until!=null && DateTime.now().millisecondsSinceEpoch>until)){
         await client.auth.signOut();
         await prefs.remove('remember_until_ms');
-        if(mounted)setState(()=>{loading=false,allowed=false});
+        if(mounted)setState((){loading=false;allowed=false;});
         return;
       }
       final role=await AuthService(client).resolveRole(session.user.id);
       if(role!='customer'){
         await client.auth.signOut();
-        if(mounted)setState(()=>{loading=false,allowed=false,error:'This login is not registered as a Customer account.'});
+        if(mounted)setState((){loading=false;allowed=false;error='This login is not registered as a Customer account.';});
         return;
       }
-      if(mounted)setState(()=>{allowed=true,loading=false});
+      if(mounted)setState((){allowed=true;loading=false;});
     } catch(e) {
       if(mounted)setState(()=>{loading=false,allowed=false,error:'Could not verify your account. Check your internet connection and try again.'});
     }
