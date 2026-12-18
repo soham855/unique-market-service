@@ -78,9 +78,35 @@ class AdminApp extends StatelessWidget {
   );
 }
 
-class AdminSessionGate extends StatelessWidget {
+class AdminSessionGate extends StatefulWidget {
   const AdminSessionGate({super.key});
-  @override Widget build(BuildContext context) => Supabase.instance.client.auth.currentSession == null ? const AdminLoginPage() : const AdminHomePage();
+  @override State<AdminSessionGate> createState()=>_AdminSessionGateState();
+}
+class _AdminSessionGateState extends State<AdminSessionGate>{
+  bool loading=true,allowed=false;
+  String? error;
+  @override void initState(){super.initState();_check();}
+  Future<void> _check()async{
+    final client=Supabase.instance.client;
+    final session=client.auth.currentSession;
+    if(session==null){if(mounted)setState(()=>loading=false);return;}
+    try{
+      final role=await AuthService(client).resolveRole(session.user.id);
+      if(role!='admin'){
+        await client.auth.signOut();
+        if(mounted)setState(()=>{loading=false,allowed=false,error:'This login is not registered as an Admin account.'});
+        return;
+      }
+      if(mounted)setState(()=>{loading=false,allowed=true});
+    }catch(e){
+      if(mounted)setState(()=>{loading=false,error:'Could not verify administrator access. Check your connection and retry.'});
+    }
+  }
+  @override Widget build(BuildContext context){
+    if(loading)return const Scaffold(body:Center(child:CircularProgressIndicator()));
+    if(error!=null)return Scaffold(body:Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[Text(error!,textAlign:TextAlign.center),const SizedBox(height:16),FilledButton(onPressed:()=>setState(()=>{loading=true,error=null}),child:const Text('RETRY'))]))));
+    return allowed?const AdminHomePage():const AdminLoginPage();
+  }
 }
 
 class AdminLoginPage extends StatefulWidget {
