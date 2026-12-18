@@ -94,17 +94,17 @@ class _AdminSessionGateState extends State<AdminSessionGate>{
       final role=await AuthService(client).resolveRole(session.user.id);
       if(role!='admin'){
         await client.auth.signOut();
-        if(mounted)setState(()=>{loading=false,allowed=false,error:'This login is not registered as an Admin account.'});
+        if(mounted)setState((){loading=false;allowed=false;error='This login is not registered as an Admin account.';});
         return;
       }
       if(mounted)setState(()=>{loading=false,allowed=true});
     }catch(e){
-      if(mounted)setState(()=>{loading=false,error:'Could not verify administrator access. Check your connection and retry.'});
+      if(mounted)setState((){loading=false;error='Could not verify administrator access. Check your connection and retry.';});
     }
   }
   @override Widget build(BuildContext context){
     if(loading)return const Scaffold(body:Center(child:CircularProgressIndicator()));
-    if(error!=null)return Scaffold(body:Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[Text(error!,textAlign:TextAlign.center),const SizedBox(height:16),FilledButton(onPressed:()=>setState(()=>{loading=true,error=null}),child:const Text('RETRY'))]))));
+    if(error!=null)return Scaffold(body:Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[Text(error!,textAlign:TextAlign.center),const SizedBox(height:16),FilledButton(onPressed:()=>setState((){loading=true;error=null;}),child:const Text('RETRY'))]))));
     return allowed?const AdminHomePage():const AdminLoginPage();
   }
 }
