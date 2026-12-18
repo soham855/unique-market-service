@@ -73,8 +73,8 @@ jobs:
           package, label = sys.argv[1], sys.argv[2]
           gradle = Path("android/app/build.gradle.kts")
           source = gradle.read_text()
-          source, n1 = re.subn(r'namespace\\s*=\\s*"[^"]+"', f'namespace = "{package}"', source, count=1)
-          source, n2 = re.subn(r'applicationId\\s*=\\s*"[^"]+"', f'applicationId = "{package}"', source, count=1)
+          source, n1 = re.subn(r'namespace\s*=\s*"[^"]+"', f'namespace = "{package}"', source, count=1)
+          source, n2 = re.subn(r'applicationId\s*=\s*"[^"]+"', f'applicationId = "{package}"', source, count=1)
           if not n1 or not n2:
               raise SystemExit("Could not set Android namespace/applicationId")
           gradle.write_text(source)
@@ -86,8 +86,8 @@ jobs:
           package = sys.argv[1]
           gradle = Path("android/app/build.gradle")
           source = gradle.read_text()
-          source, n1 = re.subn(r'namespace\\s+"[^"]+"', f'namespace "{package}"', source, count=1)
-          source, n2 = re.subn(r'applicationId\\s+"[^"]+"', f'applicationId "{package}"', source, count=1)
+          source, n1 = re.subn(r'namespace\s+"[^"]+"', f'namespace "{package}"', source, count=1)
+          source, n2 = re.subn(r'applicationId\s+"[^"]+"', f'applicationId "{package}"', source, count=1)
           if not n1 or not n2:
               raise SystemExit("Could not set Android namespace/applicationId")
           gradle.write_text(source)
@@ -103,9 +103,9 @@ jobs:
               raise SystemExit("MainActivity.kt not found")
           activity = candidates[0]
           activity.write_text(
-              f"package {package}\\n\\n"
-              "import io.flutter.embedding.android.FlutterActivity\\n\\n"
-              "class MainActivity: FlutterActivity()\\n"
+              f"package {package}\n\n"
+              "import io.flutter.embedding.android.FlutterActivity\n\n"
+              "class MainActivity: FlutterActivity()\n"
           )
           manifest = Path("android/app/src/main/AndroidManifest.xml")
           xml = manifest.read_text()
@@ -130,8 +130,8 @@ jobs:
 
             flutter clean
             flutter pub get
-            flutter build apk --debug -t "${entrypoint}" \\
-              --dart-define=SUPABASE_URL="${SUPABASE_URL}" \\
+            flutter build apk --debug -t "${entrypoint}" \
+              --dart-define=SUPABASE_URL="${SUPABASE_URL}" \
               --dart-define=SUPABASE_PUBLISHABLE_KEY="${SUPABASE_PUBLISHABLE_KEY}"
 
             local output="build/app/outputs/flutter-apk/app-debug.apk"
