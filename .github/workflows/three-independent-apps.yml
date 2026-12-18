@@ -1,0 +1,182 @@
+name: Build Three Independent Unique Market Apps
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'flutter_app/**'
+      - '.github/workflows/three-independent-apps.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    defaults:
+      run:
+        working-directory: flutter_app
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.35.2'
+          channel: stable
+          cache: true
+
+      - name: Resolve dependencies
+        run: flutter pub get
+
+      - name: Analyze all three entry points
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings lib/main.dart lib/technician_main.dart lib/admin_main.dart
+
+      - name: Run Flutter tests
+        run: flutter test
+
+      - name: Generate Android project shell
+        run: |
+          if [ ! -f android/app/build.gradle.kts ] && [ ! -f android/app/build.gradle ]; then
+            flutter create --project-name instant_services --org com.uniquemarket --platforms android .
+          fi
+          mkdir -p dist
+
+      - name: Build Customer, Technician and Admin APKs
+        shell: bash
+        env:
+          SUPABASE_URL: https://tfscvycomllamoubtlcf.supabase.co
+          SUPABASE_PUBLISHABLE_KEY: sb_publishable_VeJIjcsILLniCHf2HjA20A_xlMydma0
+        run: |
+          set -euo pipefail
+
+          build_app() {
+            local variant="$1"
+            local entrypoint="$2"
+            local label="$3"
+            local package="com.uniquemarket.${variant}"
+
+            echo "Preparing ${label} (${package})"
+            if [ -f android/app/build.gradle.kts ]; then
+              python3 - "${package}" "${label}" <<'PY'
+          from pathlib import Path
+          import re, sys
+          package, label = sys.argv[1], sys.argv[2]
+          gradle = Path("android/app/build.gradle.kts")
+          source = gradle.read_text()
+          source, n1 = re.subn(r'namespace\s*=\s*"[^"]+"', f'namespace = "{package}"', source, count=1)
+          source, n2 = re.subn(r'applicationId\s*=\s*"[^"]+"', f'applicationId = "{package}"', source, count=1)
+          if not n1 or not n2:
+              raise SystemExit("Could not set Android namespace/applicationId")
+          gradle.write_text(source)
+          PY
+            else
+              python3 - "${package}" <<'PY'
+          from pathlib import Path
+          import re, sys
+          package = sys.argv[1]
+          gradle = Path("android/app/build.gradle")
+          source = gradle.read_text()
+          source, n1 = re.subn(r'namespace\s+"[^"]+"', f'namespace "{package}"', source, count=1)
+          source, n2 = re.subn(r'applicationId\s+"[^"]+"', f'applicationId "{package}"', source, count=1)
+          if not n1 or not n2:
+              raise SystemExit("Could not set Android namespace/applicationId")
+          gradle.write_text(source)
+          PY
+            fi
+
+            python3 - "${package}" "${label}" <<'PY'
+          from pathlib import Path
+          import re, sys
+          package, label = sys.argv[1], sys.argv[2]
+          candidates = list(Path("android/app/src/main/kotlin").rglob("MainActivity.kt"))
+          if not candidates:
+              raise SystemExit("MainActivity.kt not found")
+          activity = candidates[0]
+          activity.write_text(
+              f"package {package}\n\n"
+              "import io.flutter.embedding.android.FlutterActivity\n\n"
+              "class MainActivity: FlutterActivity()\n"
+          )
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          xml = manifest.read_text()
+          xml, count = re.subn(
+              r'android:name="[^"]*MainActivity"',
+              f'android:name="{package}.MainActivity"',
+              xml,
+              count=1,
+          )
+          if not count:
+              raise SystemExit("MainActivity manifest entry not found")
+          xml, count = re.subn(
+              r'android:label="[^"]*"',
+              f'android:label="{label}"',
+              xml,
+              count=1,
+          )
+          if not count:
+              raise SystemExit("Android app label not found")
+          manifest.write_text(xml)
+          PY
+
+            flutter clean
+            flutter pub get
+            flutter build apk --debug -t "${entrypoint}" \
+              --dart-define=SUPABASE_URL="${SUPABASE_URL}" \
+              --dart-define=SUPABASE_PUBLISHABLE_KEY="${SUPABASE_PUBLISHABLE_KEY}"
+
+            local output="build/app/outputs/flutter-apk/app-debug.apk"
+            test -s "${output}"
+            cp "${output}" "dist/unique-market-${variant}-debug.apk"
+            sha256sum "dist/unique-market-${variant}-debug.apk"
+            ls -lh "dist/unique-market-${variant}-debug.apk"
+          }
+
+          build_app customer lib/main.dart "Unique Market Customer"
+          build_app technician lib/technician_main.dart "Unique Market Technician"
+          build_app admin lib/admin_main.dart "Unique Market Admin"
+
+          {
+            echo "Customer: com.uniquemarket.customer"
+            echo "Technician: com.uniquemarket.technician"
+            echo "Admin: com.uniquemarket.admin"
+            echo "Build type: debug APK for device testing"
+            echo "Backend: existing Unique Market Supabase project"
+          } > dist/BUILD-INFO.txt
+
+      - name: Upload Customer APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: unique-market-customer-apk
+          path: flutter_app/dist/unique-market-customer-debug.apk
+          retention-days: 30
+
+      - name: Upload Technician APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: unique-market-technician-apk
+          path: flutter_app/dist/unique-market-technician-debug.apk
+          retention-days: 30
+
+      - name: Upload Admin APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: unique-market-admin-apk
+          path: flutter_app/dist/unique-market-admin-debug.apk
+          retention-days: 30
+
+      - name: Upload build information
+        uses: actions/upload-artifact@v4
+        with:
+          name: unique-market-three-apps-build-info
+          path: flutter_app/dist/BUILD-INFO.txt
+          retention-days: 30
