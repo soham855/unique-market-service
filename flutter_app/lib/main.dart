@@ -166,7 +166,7 @@ class _SessionGateState extends State<SessionGate>{
       }
       if(mounted)setState((){allowed=true;loading=false;});
     } catch(e) {
-      if(mounted)setState(()=>{loading=false,allowed=false,error:'Could not verify your account. Check your internet connection and try again.'});
+      if(mounted)setState((){loading=false;allowed=false;error='Could not verify your account. Check your internet connection and try again.';});
     }
   }
   @override Widget build(BuildContext context){
