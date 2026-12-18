@@ -99,22 +99,37 @@ class _TechnicianSessionGateState extends State<TechnicianSessionGate> {
   }
 
   Future<void> _checkSession() async {
-    final session = Supabase.instance.client.auth.currentSession;
-    if (session == null) {
-      if (mounted) setState(() { loading = false; allowed = false; });
-      return;
+    final client=Supabase.instance.client;
+    final session=client.auth.currentSession;
+    if(session==null){if(mounted)setState(()=>{loading=false,allowed=false});return;}
+    try{
+      final prefs=await SharedPreferences.getInstance();
+      final remember=prefs.getBool('technician_remember_me')??true;
+      final until=prefs.getInt('technician_remember_until_ms')??0;
+      if(!remember || until<=DateTime.now().millisecondsSinceEpoch){
+        await prefs.remove('technician_remember_until_ms');
+        await prefs.remove('technician_remember_me');
+        await client.auth.signOut();
+        if(mounted)setState(()=>{loading=false,allowed=false});
+        return;
+      }
+      final role=await AuthService(client).resolveRole(session.user.id);
+      if(role!='technician'){
+        await client.auth.signOut();
+        if(mounted)setState(()=>{loading=false,allowed=false});
+        return;
+      }
+      final technician=await TechnicianService(client).technician();
+      if(technician==null || (technician['status']!=null && technician['status'].toString().toLowerCase()!='active')){
+        await client.auth.signOut();
+        if(mounted)setState(()=>{loading=false,allowed=false});
+        return;
+      }
+      if(mounted)setState(()=>{loading=false,allowed=true});
+    }catch(e){
+      debugPrint('TECHNICIAN_SESSION_CHECK_FAILED: $e');
+      if(mounted)setState(()=>{loading=false,allowed=false});
     }
-    final prefs = await SharedPreferences.getInstance();
-    final remember = prefs.getBool('technician_remember_me') ?? true;
-    final until = prefs.getInt('technician_remember_until_ms') ?? 0;
-    if (!remember || until <= DateTime.now().millisecondsSinceEpoch) {
-      await prefs.remove('technician_remember_until_ms');
-      await prefs.remove('technician_remember_me');
-      await Supabase.instance.client.auth.signOut();
-      if (mounted) setState(() { loading = false; allowed = false; });
-      return;
-    }
-    if (mounted) setState(() { loading = false; allowed = true; });
   }
 
   @override
