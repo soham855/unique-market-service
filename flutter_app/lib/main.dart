@@ -175,7 +175,7 @@ class _LoginPageState extends State<LoginPage> {
 
   Future<void> send() async {
     final value = identifier.text.trim();
-    if (value.isEmpty || (value.contains('@') && !RegExp(r'^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$').hasMatch(value))) {
+    if (value.isEmpty || (value.contains('@') && !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(value))) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Enter a valid registered email or mobile number.')),
       );
@@ -800,10 +800,9 @@ class _PaymentPageState extends State<PaymentPage> {
     const SizedBox(height:18),if(serviceTotal<=0)const Card(child:Padding(padding:EdgeInsets.all(14),child:Text('Final service charges are not available yet. You can still submit a payment amount.'))),const SizedBox(height:8),
     TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Amount',prefixText:'₹ ')),const SizedBox(height:16),
     const Text('Payment Mode',style:TextStyle(fontWeight:FontWeight.w700)),const SizedBox(height:8),
-    Wrap(spacing:8,children:['UPI','Cash'].map((m)=>ChoiceChip(label:Text(m),selected:mode==m,onSelected:(_)=>setState(()=>mode=m))).toList()),
-    if(mode=='UPI')...[
-      const SizedBox(height:16),const Card(child:Padding(padding:EdgeInsets.all(16),child:Text('Pay using your UPI app, then enter the UTR / reference number below.'))),const SizedBox(height:12),
-      TextField(controller:utr,decoration:const InputDecoration(labelText:'UTR / Reference Number'))],
+    const Card(child:Padding(padding:EdgeInsets.all(14),child:Text('UPI payment is supported here. For cash, ask the technician to record it with OTP.'))),
+    const SizedBox(height:16),const Card(child:Padding(padding:EdgeInsets.all(16),child:Text('Pay using your UPI app, then enter the UTR / reference number below.'))),const SizedBox(height:12),
+    TextField(controller:utr,decoration:const InputDecoration(labelText:'UTR / Reference Number')),
     if(payments.any((p)=>(p['payment_status']??p['status']??'').toString().toLowerCase()=='pending'))const Padding(padding:EdgeInsets.only(top:12),child:Text('A payment is already awaiting admin verification.',style:TextStyle(color:Colors.orange))),
     const SizedBox(height:24),SizedBox(height:54,child:FilledButton(onPressed:busy?null:submit,child:busy?const CircularProgressIndicator(color:Colors.white):const Text('SUBMIT PAYMENT')))
   ]));
