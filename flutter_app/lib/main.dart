@@ -316,7 +316,7 @@ class _CustomerHomePageState extends State<CustomerHomePage> {
     }
   }
   Future<void> logout() async {
-    await Supabase.instance.FirebaseAuth.instance.signOut();
+    await FirebaseAuth.instance.signOut();
     final prefs=await SharedPreferences.getInstance();
     await prefs.remove('remember_until_ms');
     if (mounted) Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => const LoginPage()), (_) => false);
@@ -937,7 +937,7 @@ class _SettingsPageState extends State<SettingsPage>{
     ListTile(leading:const Icon(Icons.logout_outlined),title:const Text('Logout'),onTap:()async{
       final ok=await showDialog<bool>(context:context,builder:(_)=>AlertDialog(title:const Text('Logout?'),content:const Text('You will need to verify OTP again to sign in.'),actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('CANCEL')),FilledButton(onPressed:()=>Navigator.pop(context,true),child:const Text('LOGOUT'))]));
       if(ok!=true)return;
-      await Supabase.instance.FirebaseAuth.instance.signOut();
+      await FirebaseAuth.instance.signOut();
       final p=await SharedPreferences.getInstance();await p.remove('remember_until_ms');
       if(context.mounted)Navigator.pushAndRemoveUntil(context,MaterialPageRoute(builder:(_)=>const LoginPage()),(_)=>false);
     })
