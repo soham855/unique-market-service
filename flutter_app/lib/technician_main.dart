@@ -2,13 +2,15 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'firebase_options.dart';
+import 'services/cloudflare_api_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
-import 'config/supabase_config.dart';
 import 'services/auth_service.dart';
 import 'services/technician_service.dart';
 import 'services/push_notification_service.dart';
@@ -16,9 +18,7 @@ import 'services/push_notification_service.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SharedPreferences.getInstance();
-  if (SupabaseConfig.isConfigured) {
-    await Supabase.initialize(url: SupabaseConfig.url, publishableKey: SupabaseConfig.publishableKey);
-  }
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   runApp(const TechnicianApp());
 }
 
@@ -80,7 +80,7 @@ class TechnicianApp extends StatelessWidget {
         ),
       ),
     ),
-    home: SupabaseConfig.isConfigured ? const TechnicianSessionGate() : const Scaffold(body: Center(child: Text('Supabase is not configured.'))),
+    home: const TechnicianSessionGate(),
   );
 }
 
@@ -99,9 +99,8 @@ class _TechnicianSessionGateState extends State<TechnicianSessionGate> {
   }
 
   Future<void> _checkSession() async {
-    final client=Supabase.instance.client;
-    final session=client.auth.currentSession;
-    if(session==null){if(mounted)setState((){loading=false;allowed=false;});return;}
+    final user=FirebaseAuth.instance.currentUser;
+    if(user==null){if(mounted)setState((){loading=false;allowed=false;});return;}
     try{
       final prefs=await SharedPreferences.getInstance();
       final remember=prefs.getBool('technician_remember_me')??true;
@@ -109,11 +108,11 @@ class _TechnicianSessionGateState extends State<TechnicianSessionGate> {
       if(!remember || until<=DateTime.now().millisecondsSinceEpoch){
         await prefs.remove('technician_remember_until_ms');
         await prefs.remove('technician_remember_me');
-        await client.auth.signOut();
+        await FirebaseAuth.instance.signOut();
         if(mounted)setState((){loading=false;allowed=false;});
         return;
       }
-      final role=await AuthService(client).resolveRole(session.user.id);
+      final role=await AuthService().resolveRole(user.uid);
       if(role!='technician'){
         await client.auth.signOut();
         if(mounted)setState((){loading=false;allowed=false;});
@@ -151,7 +150,7 @@ class _TechnicianLoginPageState extends State<TechnicianLoginPage> {
   Future<void> send() async {
     setState(() => busy = true);
     try {
-      await AuthService(Supabase.instance.client).sendOtp(phone());
+      await AuthService().sendOtp(phone());
       if (mounted) setState(() { sent = true; busy = false; });
     } catch (e) {
       if (mounted) { setState(() => busy = false); ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString()))); }
@@ -164,7 +163,7 @@ class _TechnicianLoginPageState extends State<TechnicianLoginPage> {
       if (r.user == null) throw Exception('OTP verification failed.');
       final role = await AuthService(Supabase.instance.client).resolveRole(r.user!.id);
       if (role != 'technician') {
-        await Supabase.instance.client.auth.signOut();
+        await FirebaseAuth.instance.signOut();
         throw Exception('This account is not a Technician account.');
       }
       final prefs = await SharedPreferences.getInstance();
@@ -213,7 +212,7 @@ class TechnicianHomePage extends StatefulWidget {
   @override State<TechnicianHomePage> createState() => _TechnicianHomePageState();
 }
 class _TechnicianHomePageState extends State<TechnicianHomePage> {
-  final service = TechnicianService(Supabase.instance.client);
+  final service = TechnicianService();
   List<Map<String,dynamic>> jobs = [];
   Map<String,dynamic>? tech;
   bool loading = true;
@@ -221,20 +220,16 @@ class _TechnicianHomePageState extends State<TechnicianHomePage> {
   int unreadNotifications = 0;
   late final PushNotificationService pushService;
   Timer? _timer;
-  @override void initState() { super.initState(); pushService = PushNotificationService(Supabase.instance.client); pushService.initialize(); load(); _timer = Timer.periodic(const Duration(seconds:10), (_) => load()); }
+  @override void initState() { super.initState(); pushService = PushNotificationService(); pushService.initialize(); load(); _timer = Timer.periodic(const Duration(seconds:10), (_) => load()); }
   @override void dispose() { _timer?.cancel(); super.dispose(); }
   Future<void> load() async {
     try {
       tech = await service.technician();
       jobs = await service.jobs();
-      final user = Supabase.instance.client.auth.currentUser;
+      final user = FirebaseAuth.instance.currentUser;
       if (user != null) {
-        final rows = await Supabase.instance.client
-            .from('notifications')
-            .select('id')
-            .eq('user_id', user.id)
-            .isFilter('read_at', null);
-        unreadNotifications = rows.length;
+        final rows = await CloudflareApiProvider.instance.notifications();
+        unreadNotifications = rows.where((n) => n['read_at'] == null).length;
       }
     } catch (_) {}
     if (mounted) setState(() => loading = false);
@@ -542,12 +537,11 @@ class _TechnicianNotificationsPageState extends State<TechnicianNotificationsPag
     final user=Supabase.instance.client.auth.currentUser;
     if(user==null){if(mounted)setState(()=>loading=false);return;}
     try{
-      final rows=await Supabase.instance.client.from('notifications').select().eq('user_id',user.id).order('created_at',ascending:false).limit(100);
-      items=List<Map<String,dynamic>>.from(rows);
+      items=await CloudflareApiProvider.instance.notifications();
     }catch(_){}
     if(mounted)setState(()=>loading=false);
   }
-  Future<void> markRead(String id)async{try{await Supabase.instance.client.from('notifications').update({'read_at':DateTime.now().toUtc().toIso8601String()}).eq('id',id); await load();}catch(_){}}
+  Future<void> markRead(String id)async{try{await CloudflareApiProvider.instance.markNotificationRead(id); await load();}catch(_){}}
   @override Widget build(BuildContext context)=>Scaffold(
     appBar:AppBar(title:const Text('Notifications'),actions:[IconButton(onPressed:load,icon:const Icon(Icons.refresh))]),
     body:loading?const Center(child:CircularProgressIndicator()):RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(12),children:[
@@ -676,7 +670,7 @@ class TechnicianJobDetailsPage extends StatefulWidget {
 }
 
 class _TechnicianJobDetailsPageState extends State<TechnicianJobDetailsPage> {
-  final service = TechnicianService(Supabase.instance.client);
+  final service = TechnicianService();
   final picker = ImagePicker();
   final diagnosis = TextEditingController();
   final work = TextEditingController();
