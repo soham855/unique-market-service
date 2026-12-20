@@ -317,7 +317,7 @@ class _PaymentsPageState extends State<PaymentsPage> {
                   subtitle: Text(detail),
                   isThreeLine: true,
                   trailing: isPending
-                    ? Column(mainAxisSize: MainAxisSize.min, children: [
+                    ? Row(mainAxisSize: MainAxisSize.min, children: [
                         if (canApprove) IconButton(tooltip: 'Approve UPI payment', onPressed: () => update(p['id'].toString(), 'approved'), icon: const Icon(Icons.check_circle_outline)),
                         IconButton(tooltip: 'Reject payment', onPressed: () => update(p['id'].toString(), 'rejected'), icon: const Icon(Icons.cancel_outlined)),
                       ])
@@ -334,8 +334,8 @@ class _PaymentsPageState extends State<PaymentsPage> {
 class ReportsPage extends StatefulWidget{final AdminService service;const ReportsPage({super.key,required this.service});@override State<ReportsPage> createState()=>_ReportsPageState();}
 class _ReportsPageState extends State<ReportsPage>{bool loading=true;List<Map<String,dynamic>> complaints=[],payments=[],visits=[],technicians=[];
 @override void initState(){super.initState();load();}Future<void>load()async{try{final r=await Future.wait([widget.service.reportComplaints(),widget.service.reportPayments(),widget.service.reportVisits(),widget.service.reportTechnicians()]);if(mounted)setState((){complaints=r[0] as List<Map<String,dynamic>>;payments=r[1] as List<Map<String,dynamic>>;visits=r[2] as List<Map<String,dynamic>>;technicians=r[3] as List<Map<String,dynamic>>;loading=false;});}catch(e){if(mounted){setState(()=>loading=false);ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}}}
-double get collected=>payments.fold(0.0,(s,p){final st=(p['payment_status']??p['status']??'').toString().toLowerCase();final a=double.tryParse((p['amount']??0).toString())??0;return s+(['approved','paid','completed'].contains(st)?a:0);});
-double get pending=>payments.fold(0.0,(s,p){final st=(p['payment_status']??p['status']??'').toString().toLowerCase();final a=double.tryParse((p['amount']??0).toString())??0;return s+(st=='pending'?a:0);});
+double get collected=>payments.fold(0.0,(s,p){final st=(p['payment_status']??p['status']??'').toString().toLowerCase();final a=double.tryParse((p['amount']??0).toString())??0;return s+(['approved','paid','completed','confirmed'].contains(st)?a:0);});
+double get pending=>payments.fold(0.0,(s,p){final st=(p['payment_status']??p['status']??'').toString().toLowerCase();final a=double.tryParse((p['amount']??0).toString())??0;return s+(st.startsWith('pending')?a:0);});
 int countStatus(String s)=>complaints.where((c)=>(c['status']??'').toString()==s).length;
 Map<String,int> get serviceBreakdown{final m=<String,int>{};for(final c in complaints){final k=(c['service_type']??c['category']??'Other').toString();m[k]=(m[k]??0)+1;}return m;}
 Map<String,int> get techCompleted{final m=<String,int>{};for(final v in visits){if(v['completed_at']!=null){final k=(v['technician_id']??'Unknown').toString();m[k]=(m[k]??0)+1;}}return m;}
