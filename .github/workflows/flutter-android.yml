@@ -70,6 +70,25 @@ jobs:
               groovy.write_text(text)
           PY
 
+      - name: Migrate Android Kotlin compiler options
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          path = Path("android/app/build.gradle.kts")
+          if path.exists():
+              text = path.read_text()
+              text, n = re.subn(
+                  r'\n\s*kotlinOptions\s*\{\s*jvmTarget\s*=\s*JavaVersion\.VERSION_11\.toString\(\)\s*\}\s*',
+                  '\n',
+                  text,
+              )
+              if n == 0:
+                  raise SystemExit("Legacy kotlinOptions jvmTarget block not found")
+              text += '\n\nkotlin {\n    compilerOptions {\n        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11)\n    }\n}\n'
+              path.write_text(text)
+          PY
+
       - name: Align Android launcher package with application ID
         run: |
           python3 - <<'PY'
