@@ -24,7 +24,7 @@ class AuthService {
   bool isEmail(String identifier) => identifier.trim().contains('@');
 
   String normalizePhone(String value) {
-    var phone = value.trim().replaceAll(RegExp(r'[\\s()-]'), '');
+    var phone = value.trim().replaceAll(RegExp(r'[\s()-]'), '');
     if (phone.startsWith('0')) phone = '+91${phone.substring(1)}';
     if (!phone.startsWith('+')) phone = '+91$phone';
     return phone;
