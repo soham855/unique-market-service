@@ -22,10 +22,10 @@ This directory contains the Cloudflare Worker deployed as `unique-market-api`.
 ## Flutter migration status
 The Customer, Technician and Admin Flutter entrypoints now initialize Firebase, use Firebase Phone OTP, resolve roles through the Worker, and use Cloudflare-backed service classes for operational data. Supabase Flutter has been removed from `pubspec.yaml`. This work is on the `cloudflare/migration-phase-1` branch and its Draft PR; it is not merged into the release branch.
 
-The three app screens now route their primary complaint, job, service report, payment, AMC and notification operations through Cloudflare. Device-token records are held in a dedicated D1 table. The Cloudflare API client and service adapters are shared across the three app targets.
+The shared Cloudflare API client is present, and the three app entrypoints have Firebase Phone OTP / Worker role-resolution foundations. This does not yet prove every screen or legacy service adapter has switched: remaining Supabase-backed service classes and per-workflow integration coverage must be audited before cutover. Device-token and operational API routes exist in the Worker, but device delivery still requires end-to-end validation.
 
 ## Important migration boundary
-This is a migration build, not yet a production cutover. Existing Supabase data remains intact and is not deleted. The D1 schema was generated from Supabase public table metadata. Exact row counts match across all 49 migrated operational tables; primary-key sets were also compared for profiles, customers, complaints, payments, notifications, AMC contracts, technicians and ticket status history, with no missing or extra IDs. PostgreSQL-specific constraints, RLS, triggers and defaults still need explicit parity review. Supabase Storage inventory shows 19 PDF objects (107,648 bytes) in the public `service-reports` bucket. The first R2 copy attempt failed because Supabase returned HTTP 402 (project egress quota); D1 migration ledger therefore remains at 0 copied objects / 0 bytes. Worker retry logic has been fixed and deployed, but the source quota must permit reads before the files can be copied. Other listed storage buckets contain no objects. Firebase Phone Authentication must be enabled and tested on physical Android devices.
+This is a migration build, not yet a production cutover. Existing Supabase data remains intact and is not deleted. The D1 schema was generated from Supabase public table metadata. Exact row counts match across all 49 migrated operational tables; primary-key sets were also compared for profiles, customers, complaints, payments, notifications, AMC contracts, technicians and ticket status history, with no missing or extra IDs. PostgreSQL-specific constraints, RLS, triggers and defaults still need explicit parity review. Supabase Storage inventory shows 19 PDF objects (107,648 bytes) in the public `service-reports` bucket. The first R2 copy attempt failed because Supabase returned HTTP 402 (project egress quota); D1 migration ledger therefore remains at 0 copied objects / 0 bytes. Worker retry logic has been fixed. The internal legacy-copy route is now locked behind the `MIGRATION_SECRET` Worker secret and the `CLOUDFLARE_MIGRATION_SECRET` GitHub Actions secret; those secrets must be provisioned before the workflow can call it. Even after that, the source quota must permit reads before the files can be copied. Other listed storage buckets contain no objects. Firebase Phone Authentication must be enabled and tested on physical Android devices.
 
 ## Required before production release
 1. Verify D1 table-by-table row counts and critical record integrity against Supabase.
@@ -35,7 +35,7 @@ This is a migration build, not yet a production cutover. Existing Supabase data 
 5. Complete production Android signing and register distinct Firebase Android app IDs for independently installable Customer, Technician and Admin packages.
 6. Only after those checks, prepare a controlled production cutover. Do not disable or delete Supabase before sign-off.
 
-Never put Firebase service-account keys, Supabase service-role keys, or Cloudflare API tokens in source control or mobile apps.
+Never put Firebase service-account keys, Supabase service-role keys, migration secrets, or Cloudflare API tokens in source control or mobile apps.
 
 
 ## Flutter API client foundation
