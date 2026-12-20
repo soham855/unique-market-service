@@ -306,6 +306,12 @@ class _TechnicianHomePageState extends State<TechnicianHomePage> {
         }
         if (i == 3) {
           setState(() => tab = 3);
+          await Navigator.push(context, MaterialPageRoute(builder: (_) => TechnicianPaymentsPage(service: service)));
+          if (mounted) { setState(() => tab = 0); load(); }
+          return;
+        }
+        if (i == 4) {
+          setState(() => tab = 4);
           await Navigator.push(context, MaterialPageRoute(builder: (_) => TechnicianProfilePage(technician: tech, onLogout: logout)));
           if (mounted) { setState(() => tab = 0); load(); }
         }
@@ -313,11 +319,55 @@ class _TechnicianHomePageState extends State<TechnicianHomePage> {
         NavigationDestination(icon: Icon(Icons.dashboard_outlined), label: 'Home'),
         NavigationDestination(icon: Icon(Icons.work_outline), label: 'Jobs'),
         NavigationDestination(icon: Icon(Icons.schedule_outlined), label: 'Schedule'),
+        NavigationDestination(icon: Icon(Icons.payments_outlined), label: 'Payments'),
         NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profile'),
       ]),
     );
   }
   Widget _metric(String title, String value, IconData icon) => Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(children: [Icon(icon, color: const Color(0xFF0B63F6)), const SizedBox(height: 7), Text(value, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)), Text(title, style: const TextStyle(color: Colors.black54))])));
+}
+
+
+class TechnicianPaymentsPage extends StatefulWidget {
+  final TechnicianService service;
+  const TechnicianPaymentsPage({super.key, required this.service});
+  @override State<TechnicianPaymentsPage> createState() => _TechnicianPaymentsPageState();
+}
+
+class _TechnicianPaymentsPageState extends State<TechnicianPaymentsPage> {
+  List<Map<String,dynamic>> rows = [];
+  bool loading = true;
+  String? error;
+  @override void initState() { super.initState(); load(); }
+  Future<void> load() async {
+    try {
+      final data = await widget.service.payments();
+      if (mounted) setState(() { rows = data; loading = false; error = null; });
+    } catch (e) {
+      if (mounted) setState(() { loading = false; error = e.toString(); });
+    }
+  }
+  @override Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Payment History'), actions: [IconButton(onPressed: load, icon: const Icon(Icons.refresh))]),
+    body: loading ? const Center(child: CircularProgressIndicator()) : RefreshIndicator(
+      onRefresh: load,
+      child: ListView(padding: const EdgeInsets.all(16), children: [
+        if (error != null) Card(child: Padding(padding: const EdgeInsets.all(14), child: Text(error!))),
+        Card(child: const Padding(padding: EdgeInsets.all(14), child: Text('Cash payments remain Pending OTP until customer verification is implemented. UPI payments remain Pending Verification until Admin review.', style: TextStyle(color: Colors.black87)))),
+        if (rows.isEmpty) const Padding(padding: EdgeInsets.all(28), child: Center(child: Text('No technician payments recorded yet.'))),
+        ...rows.map((p) => Card(
+          margin: const EdgeInsets.only(bottom: 10),
+          child: ListTile(
+            leading: CircleAvatar(child: Icon((p['mode']?.toString().toLowerCase() == 'cash') ? Icons.money : Icons.account_balance_wallet_outlined)),
+            title: Text('₹${p['amount'] ?? '0'}  •  ${p['mode'] ?? 'Payment'}', style: const TextStyle(fontWeight: FontWeight.w800)),
+            subtitle: Text('${p['ticket_no'] ?? p['complaint_id'] ?? ''}\n${p['payment_status'] ?? p['status'] ?? 'Pending'}'),
+            isThreeLine: true,
+            trailing: const Icon(Icons.chevron_right),
+          ),
+        )),
+      ]),
+    ),
+  );
 }
 
 
