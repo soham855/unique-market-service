@@ -26,3 +26,5 @@ jobs:
         run: flutter pub get
       - name: Analyze migration code
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Run Flutter unit tests
+        run: flutter test
