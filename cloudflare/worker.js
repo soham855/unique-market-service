@@ -26,7 +26,7 @@ async function auth(req,env){
 }
 async function customer(env,u){return env.DB.prepare("SELECT * FROM customers WHERE profile_id=? OR user_id=? LIMIT 1").bind(u.profile.id,u.profile.id).first();}
 const uuid=()=>crypto.randomUUID();
-const normalizeReport=r=>r?{...r,customer_otp_verified:r.customer_otp_verified===true||Number(r.customer_otp_verified)===1}:null;
+const normalizeReport=r=>{if(!r)return null;const {customer_otp,...safe}=r;return {...safe,customer_otp_verified:safe.customer_otp_verified===true||Number(safe.customer_otp_verified)===1};};
 const day=()=>{const d=new Date();return d.getUTCFullYear()+String(d.getUTCMonth()+1).padStart(2,"0")+String(d.getUTCDate()).padStart(2,"0");};
 async function ticket(env,createdAt){
  const date=createdAt?new Date(createdAt):new Date();
