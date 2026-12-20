@@ -103,8 +103,8 @@ class CloudflareApi {
         body: {'status': status},
       ));
 
-  Future<List<Map<String, dynamic>>> adminComplaints() async =>
-      _list(await _request('GET', '/v1/admin/complaints'));
+  Future<List<Map<String, dynamic>>> adminComplaints({String? status}) async =>
+      _list(await _request('GET', '/v1/admin/complaints', query: status == null || status == 'All' ? null : {'status': status}));
 
   Future<List<Map<String, dynamic>>> adminTechnicians() async =>
       _list(await _request('GET', '/v1/admin/technicians'));
