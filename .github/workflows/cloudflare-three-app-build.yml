@@ -43,6 +43,18 @@ jobs:
           PY
           status=$(curl -sS -o /tmp/unique-market-auth.json -w '%{http_code}' https://unique-market-api.uniquemarket-amc.workers.dev/v1/auth/me)
           test "$status" = "401"
+      - name: Copy legacy public service-report PDFs into private R2
+        run: |
+          curl -fsS -X POST https://unique-market-api.uniquemarket-amc.workers.dev/_internal/legacy-storage-copy -o /tmp/legacy-storage-migration.json
+          python3 - <<'PY'
+          import json
+          with open('/tmp/legacy-storage-migration.json') as f:
+              data = json.load(f)
+          assert data.get('ok') is True, data
+          assert data.get('copied_count') == 19, data
+          assert data.get('copied_bytes') == 107648, data
+          print(data)
+          PY
       - name: Generate Android project
         run: |
           if [ ! -f android/app/build.gradle.kts ] && [ ! -f android/app/build.gradle ]; then
