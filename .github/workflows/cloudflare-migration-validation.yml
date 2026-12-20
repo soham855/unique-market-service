@@ -1,0 +1,28 @@
+name: Cloudflare migration Flutter validation
+
+on:
+  push:
+    branches:
+      - cloudflare/migration-phase-1
+    paths:
+      - 'flutter_app/**'
+      - '.github/workflows/cloudflare-migration-validation.yml'
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: flutter_app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.35.2'
+          channel: stable
+          cache: true
+      - name: Resolve dependencies
+        run: flutter pub get
+      - name: Analyze migration code
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
