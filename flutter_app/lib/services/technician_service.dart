@@ -71,6 +71,9 @@ class TechnicianService {
 
   Future<List<Map<String, dynamic>>> payments() => _api.technicianPayments();
 
+  Future<void> requestCashPaymentOtp(String paymentId) =>
+      _api.requestTechnicianCashPaymentOtp(paymentId);
+
   Future<Map<String, dynamic>> recordPayment(
     String complaintId, {
     required double amount,
