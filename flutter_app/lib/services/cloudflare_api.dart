@@ -241,6 +241,25 @@ class CloudflareApi {
         body: {if (notes != null) 'notes': notes});
   }
 
+  Future<List<Map<String, dynamic>>> technicianPayments() async =>
+      _list(await _request('GET', '/v1/technician/payments'));
+
+  Future<Map<String, dynamic>> submitTechnicianPayment(String complaintId, {
+    required double amount,
+    required String mode,
+    String? referenceNo,
+    String? notes,
+  }) async => _map(await _request(
+        'POST',
+        '/v1/technician/jobs/${Uri.encodeComponent(complaintId)}/payments',
+        body: {
+          'amount': amount,
+          'mode': mode,
+          if (referenceNo != null) 'reference_no': referenceNo,
+          if (notes != null) 'notes': notes,
+        },
+      ));
+
   Future<List<Map<String, dynamic>>> technicianCompletedJobs() async =>
       _list(await _request('GET', '/v1/technician/completed-jobs'));
 
