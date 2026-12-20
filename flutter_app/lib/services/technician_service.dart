@@ -69,6 +69,23 @@ class TechnicianService {
     return report;
   }
 
+  Future<List<Map<String, dynamic>>> payments() => _api.technicianPayments();
+
+  Future<Map<String, dynamic>> recordPayment(
+    String complaintId, {
+    required double amount,
+    required String mode,
+    String? referenceNo,
+    String? notes,
+  }) =>
+      _api.submitTechnicianPayment(
+        complaintId,
+        amount: amount,
+        mode: mode,
+        referenceNo: referenceNo,
+        notes: notes,
+      );
+
   Future<List<Map<String, dynamic>>> completedJobs() =>
       _api.technicianCompletedJobs();
 
