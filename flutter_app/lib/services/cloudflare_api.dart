@@ -280,6 +280,14 @@ class CloudflareApi {
     await _request('PATCH', '/v1/admin/amc-renewals/${Uri.encodeComponent(id)}', body: {'status': status});
   }
 
+  Future<void> registerDeviceToken(String token, String platform) async {
+    await _request('POST', '/v1/device-tokens', body: {'token': token, 'platform': platform});
+  }
+
+  Future<void> removeDeviceToken(String token) async {
+    await _request('DELETE', '/v1/device-tokens', body: {'token': token});
+  }
+
   Future<void> markNotificationRead(String id) async {
     await _request('PATCH', '/v1/notifications/${Uri.encodeComponent(id)}/read', body: const {});
   }
