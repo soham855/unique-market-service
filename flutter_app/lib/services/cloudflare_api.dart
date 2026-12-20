@@ -78,6 +78,12 @@ class CloudflareApi {
   Future<Map<String, dynamic>> me() async =>
       _map(await _request('GET', '/v1/auth/me'));
 
+  Future<Map<String, dynamic>> customerProfile() async =>
+      _map(await _request('GET', '/v1/customer/profile'));
+
+  Future<Map<String, dynamic>> technicianProfile() async =>
+      _map(await _request('GET', '/v1/technician/profile'));
+
   Future<List<Map<String, dynamic>>> customerTickets() async =>
       _list(await _request('GET', '/v1/customer/tickets'));
 
@@ -107,6 +113,7 @@ class CloudflareApi {
     required String complaintId,
     required String technicianId,
     String? scheduledVisitAt,
+    String? note,
   }) async =>
       _map(await _request(
         'POST',
@@ -114,6 +121,7 @@ class CloudflareApi {
         body: {
           'technician_id': technicianId,
           if (scheduledVisitAt != null) 'scheduled_visit_at': scheduledVisitAt,
+          if (note != null) 'note': note,
         },
       ));
 
