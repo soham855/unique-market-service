@@ -10,6 +10,8 @@ class AdminService {
     try { return await _api.me(); } catch (_) { return null; }
   }
 
+  Future<List<Map<String, dynamic>>> legacyFiles() => _api.adminLegacyFiles();
+
   Future<Map<String, dynamic>> summary() async {
     final value = await _api.adminSummary();
     for (final key in ['collected', 'pending_payment']) {
