@@ -41,6 +41,8 @@ jobs:
           assert data.get('storage') is True, data
           print(data)
           PY
+          status=$(curl -sS -o /tmp/unique-market-auth.json -w '%{http_code}' https://unique-market-api.uniquemarket-amc.workers.dev/v1/auth/me)
+          test "$status" = "401"
       - name: Generate Android project
         run: |
           if [ ! -f android/app/build.gradle.kts ] && [ ! -f android/app/build.gradle ]; then
