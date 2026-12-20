@@ -742,7 +742,6 @@ class ServiceReviewCard extends StatefulWidget {
 class _ServiceReviewCardState extends State<ServiceReviewCard>{
   int rating=0; final feedback=TextEditingController(); bool loading=true,saving=false;
   @override void initState(){super.initState();load();}
-  @override void dispose(){amount.dispose();utr.dispose();cashOtp.dispose();super.dispose();}
   @override void dispose(){feedback.dispose();super.dispose();}
   Future<void>load()async{try{final r=await widget.service.reviewForComplaint(widget.complaintId);if(r!=null&&mounted){setState(()=>{rating=(r['rating'] as num).toInt(),feedback.text=(r['feedback']??'').toString(),loading=false});}else if(mounted)setState(()=>loading=false);}catch(_){if(mounted)setState(()=>loading=false);}}
   Future<void>save()async{if(rating<1)return;setState(()=>saving=true);try{await widget.service.saveReview(complaintId:widget.complaintId,rating:rating,feedback:feedback.text);if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Thank you for your feedback.')));}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Could not save feedback: $e')));}finally{if(mounted)setState(()=>saving=false);}}
@@ -767,7 +766,7 @@ class _CustomerPaymentsPageState extends State<CustomerPaymentsPage>{
   @override void dispose(){timer?.cancel();super.dispose();}
   double _num(dynamic v)=>double.tryParse((v??0).toString())??0;
   double _paid(List<Map<String,dynamic>> ps)=>ps.fold(0.0,(s,p){final st=(p['payment_status']??p['status']??'').toString().toLowerCase();return s+(['approved','paid','completed','confirmed'].contains(st)?_num(p['amount']):0);});
-  String _status(List<Map<String,dynamic>> ps){if(ps.isEmpty)return 'No payment';final states=ps.map((p)=>(p['payment_status']??p['status']??'pending').toString().toLowerCase()).toSet();if(states.contains('pending'))return 'Verification pending';if(states.every((s)=>['approved','paid','completed','confirmed'].contains(s)))return 'Paid';if(states.contains('rejected'))return 'Rejected';return 'Pending';}
+  String _status(List<Map<String,dynamic>> ps){if(ps.isEmpty)return 'No payment';final states=ps.map((p)=>(p['payment_status']??p['status']??'pending').toString().toLowerCase()).toSet();if(states.contains('pending'))return 'Verification pending';if(states.every((s)=>['approved','paid','completed'].contains(s)))return 'Paid';if(states.contains('rejected'))return 'Rejected';return 'Pending';}
   Future<void> load()async{try{tickets=await service.tickets();final m=<String,List<Map<String,dynamic>>>{};for(final t in tickets){final id=t['id']?.toString();if(id!=null&&id.isNotEmpty)m[id]=await service.paymentsForComplaint(id);}paymentMap=m;}catch(_){}if(mounted)setState(()=>loading=false);}
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Payments'),actions:[IconButton(onPressed:load,icon:const Icon(Icons.refresh))]),body:loading?const Center(child:CircularProgressIndicator()):RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(16),children:[
     const Text('Service Payments',style:TextStyle(fontSize:25,fontWeight:FontWeight.w900)),const SizedBox(height:6),const Text('Payment status and history for all service tickets.',style:TextStyle(color:Colors.black54)),const SizedBox(height:16),
@@ -795,9 +794,11 @@ class _PaymentPageState extends State<PaymentPage> {
   double get due=>(serviceTotal-approvedPaid).clamp(0,double.infinity);
   @override void initState(){super.initState();load();}
   Future<void> load()async{try{final id=widget.complaint['id'].toString();final svc=CustomerService();report=await svc.serviceReport(id);payments=await svc.paymentsForComplaint(id);if(amount.text.trim().isEmpty&&due>0)amount.text=due.toStringAsFixed(2);}catch(_){}if(mounted)setState(()=>loading=false);}
+  @override void dispose(){amount.dispose();utr.dispose();cashOtp.dispose();super.dispose();}
   Future<void> verifyCashPayment(String paymentId)async{
     final code=cashOtp.text.trim();
-    if(!RegExp(r'^\\d{6}    final value=double.tryParse(amount.text.trim());
+    if(!RegExp(r'^\d{6}  Future<void> submit()async{
+    final value=double.tryParse(amount.text.trim());
     if(value==null||value<=0){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Enter a valid amount.')));return;}
     if(serviceTotal>0&&value>due+0.01){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Maximum payable balance is ₹${due.toStringAsFixed(2)}.')));return;}
     if(mode=='UPI'&&utr.text.trim().isEmpty){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Enter UTR / reference number after payment.')));return;}
@@ -826,131 +827,6 @@ class _PaymentPageState extends State<PaymentPage> {
   Widget _amountRow(String label,double value,{bool bold=false})=>Padding(padding:const EdgeInsets.symmetric(vertical:4),child:Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Text(label,style:TextStyle(fontWeight:bold?FontWeight.w900:FontWeight.w500)),Text('₹'+value.toStringAsFixed(2),style:TextStyle(fontWeight:bold?FontWeight.w900:FontWeight.w700))]));
 }
 
-class InvoicePage extends StatefulWidget {
-  final Map<String,dynamic> complaint;
-  final List<Map<String,dynamic>> payments;
-  const InvoicePage({super.key,required this.complaint,required this.payments});
-  @override State<InvoicePage> createState()=>_InvoicePageState();
-}
-class _InvoicePageState extends State<InvoicePage>{
-  final service=CustomerService();
-  Map<String,dynamic>? report;
-  List<Map<String,dynamic>> payments=[];
-  bool loading=true;
-  Timer? _timer;
-  double _num(dynamic v)=>double.tryParse((v??0).toString())??0;
-  double get total=>_num(report?['labour_amount'])+_num(report?['other_amount']);
-  double get paid=>payments.fold(0.0,(s,p){final st=(p['payment_status']??p['status']??'').toString().toLowerCase();return s+(['approved','paid','completed','confirmed'].contains(st)?_num(p['amount']):0);});
-  double get pending=>payments.fold(0.0,(s,p){final st=(p['payment_status']??p['status']??'').toString().toLowerCase();return s+(st=='pending'?_num(p['amount']):0);});
-  double get balance=>(total-paid).clamp(0,double.infinity);
-
-  @override void initState(){super.initState();load();_timer=Timer.periodic(const Duration(seconds:10),(_)=>load());}
-  @override void dispose(){_timer?.cancel();super.dispose();}
-
-  Future<void> load()async{
-    try{
-      final id=widget.complaint['id'].toString();
-      final results=await Future.wait([service.serviceReport(id),service.paymentsForComplaint(id)]);
-      report=results[0] as Map<String,dynamic>?;
-      payments=List<Map<String,dynamic>>.from(results[1] as List<Map<String,dynamic>>);
-    }catch(_){}
-    if(mounted)setState(()=>loading=false);
-  }
-
-  Future<void> printInvoice()async{
-    final t=widget.complaint;
-    final status=balance<=0&&total>0?'PAID':pending>0?'PAYMENT VERIFICATION PENDING':'PAYMENT PENDING';
-    final doc=pw.Document();
-    doc.addPage(pw.Page(build:(_)=>pw.Padding(padding:const pw.EdgeInsets.all(24),child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
-      pw.Text('UNIQUE MARKET',style:pw.TextStyle(fontSize:24,fontWeight:pw.FontWeight.bold)),
-      pw.Text('CCTV | IT Security | Service & AMC'),
-      pw.Text('Station Road, Hotel Rajdoot, Ichalkaranji | 7350060071'),
-      pw.Divider(),
-      pw.Text('SERVICE INVOICE',style:pw.TextStyle(fontSize:18,fontWeight:pw.FontWeight.bold)),
-      pw.Text('Ticket: '+(t['ticket_no']??t['complaint_no']??'-').toString()),
-      pw.Text('Service: '+(t['service_type']??'-').toString()),
-      pw.Text('Problem: '+(t['category']??'-').toString()),
-      pw.Text('Customer: '+(t['customer_name']??'-').toString()),
-      pw.Text('Address: '+(t['address']??'-').toString()),
-      pw.SizedBox(height:18),
-      pw.Text('Service Charges: Rs. '+total.toStringAsFixed(2)),
-      pw.Text('Approved Paid: Rs. '+paid.toStringAsFixed(2)),
-      pw.Text('Pending Verification: Rs. '+pending.toStringAsFixed(2)),
-      pw.Text('Balance Due: Rs. '+balance.toStringAsFixed(2)),
-      pw.Text('Payment Status: '+status,style:pw.TextStyle(fontSize:16,fontWeight:pw.FontWeight.bold)),
-      pw.SizedBox(height:18),
-      pw.Text('Thank you for choosing Unique Market.')
-    ]))));
-    await Printing.layoutPdf(onLayout:(_)=>doc.save());
-  }
-
-  @override Widget build(BuildContext context)=>Scaffold(
-    appBar:AppBar(title:const Text('Invoice'),actions:[IconButton(onPressed:loading?null:load,icon:const Icon(Icons.refresh))]),
-    body:loading?const Center(child:CircularProgressIndicator()):RefreshIndicator(
-      onRefresh:load,
-      child:ListView(padding:const EdgeInsets.all(18),children:[
-        Card(child:Padding(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          const Text('UNIQUE MARKET',style:TextStyle(fontSize:25,fontWeight:FontWeight.w900)),
-          const Text('SERVICE INVOICE',style:TextStyle(fontWeight:FontWeight.w700)),
-          const Divider(height:28),
-          Text('Ticket: '+(widget.complaint['ticket_no']??widget.complaint['complaint_no']??'-').toString()),
-          Text('Service: '+(widget.complaint['service_type']??'-').toString()),
-          Text('Service Charges: ₹'+total.toStringAsFixed(2)),
-          Text('Approved Paid: ₹'+paid.toStringAsFixed(2)),
-          if(pending>0)Text('Pending Verification: ₹'+pending.toStringAsFixed(2),style:const TextStyle(color:Colors.orange,fontWeight:FontWeight.w700)),
-          Text('Balance Due: ₹'+balance.toStringAsFixed(2),style:const TextStyle(fontSize:18,fontWeight:FontWeight.w900)),
-          Text('Payment Status: '+(balance<=0&&total>0?'PAID':pending>0?'PAYMENT VERIFICATION PENDING':'PAYMENT PENDING'),style:const TextStyle(fontWeight:FontWeight.w800)),
-          const SizedBox(height:18),
-          const Text('Station Road, Hotel Rajdoot, Ichalkaranji'),
-          const Text('7350060071')
-        ]))),
-        const SizedBox(height:16),
-        if(payments.isNotEmpty)Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          const Text('Payment History',style:TextStyle(fontSize:17,fontWeight:FontWeight.w800)),
-          ...payments.map((p)=>ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.receipt_long_outlined),title:Text('₹'+_num(p['amount']).toStringAsFixed(2)),subtitle:Text((p['mode']??'-').toString()+' • '+(p['payment_status']??p['status']??'Pending').toString()+(p['reference_no']!=null?' • '+p['reference_no'].toString():''))))
-        ]))),
-        const SizedBox(height:16),
-        FilledButton.icon(onPressed:printInvoice,icon:const Icon(Icons.picture_as_pdf_outlined),label:const Text('VIEW / PRINT PDF'))
-      ])
-    )
-  );
-}
-class ProfilePage extends StatefulWidget { const ProfilePage({super.key}); @override State<ProfilePage> createState()=>_ProfilePageState(); }
-class _ProfilePageState extends State<ProfilePage>{
-  final service=CustomerService(); Map<String,dynamic>? customer;
-  @override void initState(){super.initState();load();} Future<void> load()async{final c=await service.customer();if(mounted)setState(()=>customer=c);}
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Profile')),body:ListView(padding:const EdgeInsets.all(18),children:[
-    const CircleAvatar(radius:42,child:Icon(Icons.person_outline,size:42)),const SizedBox(height:14),
-    Center(child:Text(customer?['name']?.toString()??'Customer',style:const TextStyle(fontSize:23,fontWeight:FontWeight.w900))),
-    Center(child:Text(customer?['customer_code']?.toString()??'',style:const TextStyle(color:Colors.black54))),const SizedBox(height:24),
-    Card(child:Column(children:[
-      ListTile(leading:const Icon(Icons.phone_outlined),title:const Text('Mobile'),subtitle:Text(customer?['mobile']?.toString()??'-')),
-      ListTile(leading:const Icon(Icons.business_outlined),title:const Text('Company'),subtitle:Text(customer?['company_name']?.toString()??'-')),
-      ListTile(leading:const Icon(Icons.location_on_outlined),title:const Text('Address'),subtitle:Text(customer?['address']?.toString()??'-'))
-    ])),const SizedBox(height:12),
-    ListTile(leading:const Icon(Icons.settings_outlined),title:const Text('Settings'),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const SettingsPage())))
-  ]));
-}
-class SettingsPage extends StatefulWidget { const SettingsPage({super.key}); @override State<SettingsPage> createState()=>_SettingsPageState(); }
-class _SettingsPageState extends State<SettingsPage>{
-  bool remember=true,notifications=true;String language='English';
-  @override void initState(){super.initState();load();} Future<void> load()async{final p=await SharedPreferences.getInstance();if(mounted)setState((){remember=p.getBool('remember_me')??true;language=p.getString('language')??'English';notifications=p.getBool('notifications')??true;});}
-  Future<void> save(String k,dynamic v)async{final p=await SharedPreferences.getInstance();if(v is bool)await p.setBool(k,v);if(v is String)await p.setString(k,v);}
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Settings')),body:ListView(children:[
-    SwitchListTile(title:const Text('Remember Me'),subtitle:const Text('Keep me signed in for 15 days'),value:remember,onChanged:(v){setState(()=>remember=v);save('remember_me',v);}),
-    SwitchListTile(title:const Text('Notifications'),subtitle:const Text('Service and payment updates'),value:notifications,onChanged:(v)async{setState(()=>notifications=v);await save('notifications',v);try{await PushNotificationService().setNotificationsEnabled(v);}catch(_){}}),
-    ListTile(title:const Text('Language'),subtitle:Text(language),onTap:()async{final v=await showDialog<String>(context:context,builder:(_)=>SimpleDialog(title:const Text('Language'),children:[SimpleDialogOption(onPressed:()=>Navigator.pop(context,'English'),child:const Text('English')),SimpleDialogOption(onPressed:()=>Navigator.pop(context,'Marathi'),child:const Text('Marathi'))]));if(v!=null){setState(()=>language=v);save('language',v);}}),
-    const Divider(),
-    ListTile(leading:const Icon(Icons.phone_outlined),title:const Text('Call Unique Market'),subtitle:const Text('7350060071'),onTap:()async{try{await launchUrl(Uri(scheme:'tel',path:'7350060071'));}catch(_){}}),
-    ListTile(leading:const Icon(Icons.logout_outlined),title:const Text('Logout'),onTap:()async{
-      final ok=await showDialog<bool>(context:context,builder:(_)=>AlertDialog(title:const Text('Logout?'),content:const Text('You will need to verify OTP again to sign in.'),actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('CANCEL')),FilledButton(onPressed:()=>Navigator.pop(context,true),child:const Text('LOGOUT'))]));
-      if(ok!=true)return;
-      await FirebaseAuth.instance.signOut();
-      final p=await SharedPreferences.getInstance();await p.remove('remember_until_ms');
-      if(context.mounted)Navigator.pushAndRemoveUntil(context,MaterialPageRoute(builder:(_)=>const LoginPage()),(_)=>false);
-    })
-  ]));
-}
 ).hasMatch(code)){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Enter the 6-digit OTP from your notifications.')));return;}
     setState(()=>verifyingCash=true);
     try{await CustomerService().verifyCashPaymentOtp(paymentId,code);cashOtp.clear();await load();if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Cash payment verified successfully.')));}
@@ -994,7 +870,7 @@ class _InvoicePageState extends State<InvoicePage>{
   Timer? _timer;
   double _num(dynamic v)=>double.tryParse((v??0).toString())??0;
   double get total=>_num(report?['labour_amount'])+_num(report?['other_amount']);
-  double get paid=>payments.fold(0.0,(s,p){final st=(p['payment_status']??p['status']??'').toString().toLowerCase();return s+(['approved','paid','completed','confirmed'].contains(st)?_num(p['amount']):0);});
+  double get paid=>payments.fold(0.0,(s,p){final st=(p['payment_status']??p['status']??'').toString().toLowerCase();return s+(['approved','paid','completed'].contains(st)?_num(p['amount']):0);});
   double get pending=>payments.fold(0.0,(s,p){final st=(p['payment_status']??p['status']??'').toString().toLowerCase();return s+(st=='pending'?_num(p['amount']):0);});
   double get balance=>(total-paid).clamp(0,double.infinity);
 
