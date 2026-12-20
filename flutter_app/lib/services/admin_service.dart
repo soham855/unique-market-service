@@ -10,7 +10,13 @@ class AdminService {
     try { return await _api.me(); } catch (_) { return null; }
   }
 
-  Future<Map<String, dynamic>> summary() => _api.adminSummary();
+  Future<Map<String, dynamic>> summary() async {
+    final value = await _api.adminSummary();
+    for (final key in ['collected', 'pending_payment']) {
+      value[key] = (value[key] as num? ?? 0).toDouble();
+    }
+    return value;
+  }
 
   Future<List<Map<String, dynamic>>> complaints({String? status}) =>
       _api.adminComplaints(status: status);
