@@ -57,6 +57,9 @@ class CloudflareApi {
       case 'PATCH':
         response = await _http.patch(uri, headers: headers, body: jsonEncode(body ?? const {}));
         break;
+      case 'DELETE':
+        response = await _http.delete(uri, headers: headers, body: jsonEncode(body ?? const {}));
+        break;
       default:
         throw ArgumentError('Unsupported HTTP method: $method');
     }
