@@ -902,7 +902,7 @@ class _PaymentPageState extends State<PaymentPage> {
       const SizedBox(height: 16),
       const Text('Payment Mode', style: TextStyle(fontWeight: FontWeight.w700)),
       const SizedBox(height: 8),
-      Wrap(spacing: 8, children: ['UPI','Cash'].map((m) => ChoiceChip(label: Text(m), selected: mode == m, onSelected: (_) => setState(() => mode = m)).toList()),
+      Wrap(spacing: 8, children: ['UPI','Cash'].map((m) => ChoiceChip(label: Text(m), selected: mode == m, onSelected: (_) => setState(() => mode = m))).toList()),
       if (mode == 'UPI') ...[
         const SizedBox(height: 16),
         const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('Pay using your UPI app, then enter the UTR / reference number below.'))),
