@@ -208,6 +208,12 @@ class CloudflareApi {
   Future<List<Map<String, dynamic>>> customerPayments(String id) async =>
       _list(await _request('GET', '/v1/customer/complaints/${Uri.encodeComponent(id)}/payments'));
 
+  Future<void> verifyCustomerCashPaymentOtp(String paymentId, String otp) async {
+    await _request('POST',
+      '/v1/customer/payments/${Uri.encodeComponent(paymentId)}/verify-otp',
+      body: {'otp': otp});
+  }
+
   Future<Map<String, dynamic>> recordCustomerPayment(String id, {
     required double amount, required String mode, String? referenceNo,
   }) async => _map(await _request('POST',
@@ -243,6 +249,12 @@ class CloudflareApi {
 
   Future<List<Map<String, dynamic>>> technicianPayments() async =>
       _list(await _request('GET', '/v1/technician/payments'));
+
+  Future<void> requestTechnicianCashPaymentOtp(String paymentId) async {
+    await _request('POST',
+      '/v1/technician/payments/${Uri.encodeComponent(paymentId)}/request-otp',
+      body: const {});
+  }
 
   Future<Map<String, dynamic>> submitTechnicianPayment(String complaintId, {
     required double amount,
