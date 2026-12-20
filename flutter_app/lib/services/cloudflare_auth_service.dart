@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 
 import 'cloudflare_api.dart';
@@ -19,27 +21,37 @@ class CloudflareAuthService {
 
   Future<void> sendOtp(String mobile) async {
     final phone = _normalizePhone(mobile);
+    final completer = Completer<void>();
     await _auth.verifyPhoneNumber(
       phoneNumber: phone,
       timeout: const Duration(seconds: 60),
       forceResendingToken: _resendToken,
       verificationCompleted: (credential) async {
-        await _auth.signInWithCredential(credential);
+        try {
+          await _auth.signInWithCredential(credential);
+          if (!completer.isCompleted) completer.complete();
+        } catch (error, stack) {
+          if (!completer.isCompleted) completer.completeError(error, stack);
+        }
       },
       verificationFailed: (error) {
-        throw FirebaseAuthException(
-          code: error.code,
-          message: error.message ?? 'Could not send verification code.',
-        );
+        if (!completer.isCompleted) {
+          completer.completeError(FirebaseAuthException(
+            code: error.code,
+            message: error.message ?? 'Could not send verification code.',
+          ));
+        }
       },
       codeSent: (verificationId, resendToken) {
         _verificationId = verificationId;
         _resendToken = resendToken;
+        if (!completer.isCompleted) completer.complete();
       },
       codeAutoRetrievalTimeout: (verificationId) {
         _verificationId = verificationId;
       },
     );
+    await completer.future;
   }
 
   Future<Map<String, dynamic>> verifyOtp({
@@ -63,9 +75,9 @@ class CloudflareAuthService {
       throw StateError('Could not obtain a secure sign-in token.');
     }
     try {
-      final profile = await CloudflareApi(
+      final profile = await (_api ?? CloudflareApi(
         idTokenProvider: () async => token,
-      ).me();
+      )).me();
       final role = (profile['role'] ?? '').toString().toLowerCase();
       if (role != expectedRole.toLowerCase()) {
         throw StateError('This mobile number is not registered for $expectedRole access.');
