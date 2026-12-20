@@ -55,6 +55,26 @@ jobs:
             sed -i 's/applicationId "com.uniquemarket.instant_services"/applicationId "com.uniquemarket.instantservices"/' android/app/build.gradle
             sed -i 's/namespace "com.uniquemarket.instant_services"/namespace "com.uniquemarket.instantservices"/' android/app/build.gradle
           fi
+      - name: Upgrade Kotlin Gradle plugin for Firebase Auth
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          kts = Path("android/settings.gradle.kts")
+          groovy = Path("android/settings.gradle")
+          if kts.exists():
+              text = kts.read_text()
+              text, n = re.subn(r'(id\\("org\\.jetbrains\\.kotlin\\.android"\\)\\s+version\\s+")([^"]+)(")', r'\\g<1>2.3.0\\3', text)
+              if n == 0:
+                  raise SystemExit("Kotlin plugin declaration not found in settings.gradle.kts")
+              kts.write_text(text)
+          elif groovy.exists():
+              text = groovy.read_text()
+              text, n = re.subn(r"(id 'org\\.jetbrains\\.kotlin\\.android' version ')([^']+)(')", r'\\g<1>2.3.0\\3', text)
+              if n == 0:
+                  raise SystemExit("Kotlin plugin declaration not found in settings.gradle")
+              groovy.write_text(text)
+          PY
       - name: Configure Firebase Google Services
         run: |
           if [ -f android/settings.gradle.kts ]; then
