@@ -131,6 +131,20 @@ class CloudflareApi {
   Future<List<Map<String, dynamic>>> notifications() async =>
       _list(await _request('GET', '/v1/notifications'));
 
+  Future<Uint8List> downloadFile(String key) async {
+    final headers = await _headers(json: false);
+    final response = await _http.get(_uri('/v1/files', {'key': key}), headers: headers);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      var message = 'File download failed';
+      try {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map) message = (decoded['error'] ?? decoded['message'] ?? message).toString();
+      } catch (_) {}
+      throw CloudflareApiException(response.statusCode, message);
+    }
+    return Uint8List.fromList(response.bodyBytes);
+  }
+
   Future<Map<String, dynamic>> uploadFile({
     required String key,
     required Uint8List bytes,
