@@ -10,29 +10,29 @@ This directory contains the Cloudflare Worker deployed as `unique-market-api`.
 
 ## Implemented endpoints
 - `GET /health` — D1/R2 binding health.
-- `GET /v1/auth/me` — validates Firebase ID token and resolves existing profile by verified phone.
-- `GET /v1/customer/tickets`
-- `POST /v1/customer/complaints`
-- `GET /v1/technician/jobs`
-- `PATCH /v1/technician/jobs/:id/status`
-- `GET /v1/admin/complaints`
-- `GET /v1/admin/technicians`
-- `POST /v1/admin/complaints/:id/assign`
-- `GET /v1/notifications`
-- `POST /v1/files?key=...` — authenticated technician/admin upload; 10 MB limit; JPEG/PNG/WebP/PDF only.
+- `GET /v1/auth/me` — validates Firebase ID token and resolves role from the migrated profile.
+- Customer: profile, tickets, complaint creation/detail, visit, service report, payments, reviews, AMC contracts and renewal requests.
+- Technician: profile, assigned/completed jobs, status transitions, service visit/report lifecycle, customer OTP verification, before/after/signature metadata.
+- Admin: complaints, technician list, assignment, dashboard summary, customers, payments and verification, reports, AMC renewal queue and status updates.
+- Notifications: list, mark one read, mark all read.
+- Device tokens: authenticated Firebase Messaging token registration/removal in D1.
+- `POST /v1/files?key=...` — private R2 upload; authenticated technician/admin; 10 MB limit; JPEG/PNG/WebP/PDF only.
+
+## Flutter migration status
+The Customer, Technician and Admin Flutter entrypoints now initialize Firebase, use Firebase Phone OTP, resolve roles through the Worker, and use Cloudflare-backed service classes for operational data. Supabase Flutter has been removed from `pubspec.yaml`. This work is on the `cloudflare/migration-phase-1` branch and its Draft PR; it is not merged into the release branch.
+
+The three app screens now route their primary complaint, job, service report, payment, AMC and notification operations through Cloudflare. Device-token records are held in a dedicated D1 table. The Cloudflare API client and service adapters are shared across the three app targets.
 
 ## Important migration boundary
-The Worker is deployed, but the three Flutter apps still use `supabase_flutter`. Do not point the apps at this API until their service layer and authentication are migrated and tested. This is a phase-1 API foundation, not a production cutover.
+This is a migration build, not yet a production cutover. Existing Supabase data remains intact and is not deleted. The D1 schema was generated from Supabase public table metadata and operational rows were copied, but PostgreSQL-specific constraints, RLS, triggers and defaults need explicit parity review. Existing private Supabase Storage objects have not yet been copied to R2. Firebase Phone Authentication must be enabled and tested on physical Android devices.
 
-The D1 schema was generated from the current Supabase public table metadata. Operational records were copied for the non-auth application tables. Ephemeral OTP/session/push-token tables were intentionally excluded. Supabase remains the source of truth until reconciliation, file migration, authentication and full app testing pass.
-
-## Required before production
-1. Configure and test Firebase Phone Authentication for the intended customer, technician and admin accounts.
-2. Populate a verified mobile number for the Admin profile. The current Admin profile has no phone number, so phone-based Admin role resolution cannot succeed yet.
-3. Add all remaining report, evidence retrieval, payments, AMC, notification write, audit and bank-AMC endpoints with server-side role/ownership checks.
-4. Migrate existing private service files to R2 and verify object counts/checksums.
-5. Replace direct Supabase calls in all three Flutter apps; add API integration tests and device E2E tests.
-6. Reconcile row counts and critical records; only then plan a controlled cutover.
+## Required before production release
+1. Verify D1 table-by-table row counts and critical record integrity against Supabase.
+2. Migrate private service files to R2 with object-count and checksum reconciliation; add authenticated file retrieval for app previews/downloads.
+3. Test Firebase OTP and role resolution for real customer and technician accounts. The current Admin profile has no verified phone number, so Admin sign-in remains blocked until an authorized admin identity is provisioned.
+4. Run API integration tests and end-to-end tests on Android devices for all three apps, including camera evidence, GPS, OTP approval, payments and notification delivery.
+5. Complete production Android signing and register distinct Firebase Android app IDs for independently installable Customer, Technician and Admin packages.
+6. Only after those checks, prepare a controlled production cutover. Do not disable or delete Supabase before sign-off.
 
 Never put Firebase service-account keys, Supabase service-role keys, or Cloudflare API tokens in source control or mobile apps.
 
