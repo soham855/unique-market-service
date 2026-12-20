@@ -766,8 +766,8 @@ class _CustomerPaymentsPageState extends State<CustomerPaymentsPage>{
   @override void initState(){super.initState();load();timer=Timer.periodic(const Duration(seconds:10),(_)=>load());}
   @override void dispose(){timer?.cancel();super.dispose();}
   double _num(dynamic v)=>double.tryParse((v??0).toString())??0;
-  double _paid(List<Map<String,dynamic>> ps)=>ps.fold(0.0,(s,p){final st=(p['payment_status']??p['status']??'').toString().toLowerCase();return s+(['approved','paid','completed'].contains(st)?_num(p['amount']):0);});
-  String _status(List<Map<String,dynamic>> ps){if(ps.isEmpty)return 'No payment';final states=ps.map((p)=>(p['payment_status']??p['status']??'pending').toString().toLowerCase()).toSet();if(states.contains('pending'))return 'Verification pending';if(states.every((s)=>['approved','paid','completed'].contains(s)))return 'Paid';if(states.contains('rejected'))return 'Rejected';return 'Pending';}
+  double _paid(List<Map<String,dynamic>> ps)=>ps.fold(0.0,(s,p){final st=(p['payment_status']??p['status']??'').toString().toLowerCase();return s+(['approved','paid','completed','confirmed'].contains(st)?_num(p['amount']):0);});
+  String _status(List<Map<String,dynamic>> ps){if(ps.isEmpty)return 'No payment';final states=ps.map((p)=>(p['payment_status']??p['status']??'pending').toString().toLowerCase()).toSet();if(states.contains('pending'))return 'Verification pending';if(states.every((s)=>['approved','paid','completed','confirmed'].contains(s)))return 'Paid';if(states.contains('rejected'))return 'Rejected';return 'Pending';}
   Future<void> load()async{try{tickets=await service.tickets();final m=<String,List<Map<String,dynamic>>>{};for(final t in tickets){final id=t['id']?.toString();if(id!=null&&id.isNotEmpty)m[id]=await service.paymentsForComplaint(id);}paymentMap=m;}catch(_){}if(mounted)setState(()=>loading=false);}
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Payments'),actions:[IconButton(onPressed:load,icon:const Icon(Icons.refresh))]),body:loading?const Center(child:CircularProgressIndicator()):RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(16),children:[
     const Text('Service Payments',style:TextStyle(fontSize:25,fontWeight:FontWeight.w900)),const SizedBox(height:6),const Text('Payment status and history for all service tickets.',style:TextStyle(color:Colors.black54)),const SizedBox(height:16),
@@ -791,7 +791,7 @@ class _PaymentPageState extends State<PaymentPage> {
   String mode='UPI'; bool busy=false,loading=true,verifyingCash=false; Map<String,dynamic>? report; List<Map<String,dynamic>> payments=[];
   double _num(dynamic v)=>double.tryParse((v??0).toString())??0;
   double get serviceTotal=>_num(report?['labour_amount'])+_num(report?['other_amount']);
-  double get approvedPaid=>payments.fold(0.0,(s,p){final st=(p['payment_status']??p['status']??'').toString().toLowerCase();return s+(['approved','paid','completed'].contains(st)?_num(p['amount']):0);});
+  double get approvedPaid=>payments.fold(0.0,(s,p){final st=(p['payment_status']??p['status']??'').toString().toLowerCase();return s+(['approved','paid','completed','confirmed'].contains(st)?_num(p['amount']):0);});
   double get due=>(serviceTotal-approvedPaid).clamp(0,double.infinity);
   @override void initState(){super.initState();load();}
   Future<void> load()async{try{final id=widget.complaint['id'].toString();final svc=CustomerService();report=await svc.serviceReport(id);payments=await svc.paymentsForComplaint(id);if(amount.text.trim().isEmpty&&due>0)amount.text=due.toStringAsFixed(2);}catch(_){}if(mounted)setState(()=>loading=false);}
@@ -840,7 +840,7 @@ class _InvoicePageState extends State<InvoicePage>{
   Timer? _timer;
   double _num(dynamic v)=>double.tryParse((v??0).toString())??0;
   double get total=>_num(report?['labour_amount'])+_num(report?['other_amount']);
-  double get paid=>payments.fold(0.0,(s,p){final st=(p['payment_status']??p['status']??'').toString().toLowerCase();return s+(['approved','paid','completed'].contains(st)?_num(p['amount']):0);});
+  double get paid=>payments.fold(0.0,(s,p){final st=(p['payment_status']??p['status']??'').toString().toLowerCase();return s+(['approved','paid','completed','confirmed'].contains(st)?_num(p['amount']):0);});
   double get pending=>payments.fold(0.0,(s,p){final st=(p['payment_status']??p['status']??'').toString().toLowerCase();return s+(st=='pending'?_num(p['amount']):0);});
   double get balance=>(total-paid).clamp(0,double.infinity);
 
@@ -994,7 +994,7 @@ class _InvoicePageState extends State<InvoicePage>{
   Timer? _timer;
   double _num(dynamic v)=>double.tryParse((v??0).toString())??0;
   double get total=>_num(report?['labour_amount'])+_num(report?['other_amount']);
-  double get paid=>payments.fold(0.0,(s,p){final st=(p['payment_status']??p['status']??'').toString().toLowerCase();return s+(['approved','paid','completed'].contains(st)?_num(p['amount']):0);});
+  double get paid=>payments.fold(0.0,(s,p){final st=(p['payment_status']??p['status']??'').toString().toLowerCase();return s+(['approved','paid','completed','confirmed'].contains(st)?_num(p['amount']):0);});
   double get pending=>payments.fold(0.0,(s,p){final st=(p['payment_status']??p['status']??'').toString().toLowerCase();return s+(st=='pending'?_num(p['amount']):0);});
   double get balance=>(total-paid).clamp(0,double.infinity);
 
