@@ -65,16 +65,22 @@ jobs:
           flutter pub get
           flutter analyze --no-fatal-infos --no-fatal-warnings
           flutter test
+      - name: Set Customer launcher name
+        run: sed -i 's/android:label="[^"]*"/android:label="Unique Market Customer"/' android/app/src/main/AndroidManifest.xml
       - name: Build Customer debug APK
         run: flutter build apk --debug --target lib/main.dart
       - name: Save Customer APK
         run: |
           mkdir -p build/unique-market-apks
           cp build/app/outputs/flutter-apk/app-debug.apk build/unique-market-apks/unique-market-customer-debug.apk
+      - name: Set Technician launcher name
+        run: sed -i 's/android:label="[^"]*"/android:label="Unique Market Technician"/' android/app/src/main/AndroidManifest.xml
       - name: Build Technician debug APK
         run: flutter build apk --debug --target lib/technician_main.dart
       - name: Save Technician APK
         run: cp build/app/outputs/flutter-apk/app-debug.apk build/unique-market-apks/unique-market-technician-debug.apk
+      - name: Set Admin launcher name
+        run: sed -i 's/android:label="[^"]*"/android:label="Unique Market Admin"/' android/app/src/main/AndroidManifest.xml
       - name: Build Admin debug APK
         run: flutter build apk --debug --target lib/admin_main.dart
       - name: Save Admin APK
