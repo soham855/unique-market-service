@@ -427,13 +427,22 @@ class _TechnicianPaymentsPageState extends State<TechnicianPaymentsPage> {
       if (mounted) setState(() { loading = false; error = e.toString(); });
     }
   }
+  Future<void> requestOtp(String paymentId) async {
+    try {
+      await widget.service.requestCashPaymentOtp(paymentId);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('OTP sent to the customer in-app notifications.')));
+      await load();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
   @override Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Payment History'), actions: [IconButton(onPressed: load, icon: const Icon(Icons.refresh))]),
     body: loading ? const Center(child: CircularProgressIndicator()) : RefreshIndicator(
       onRefresh: load,
       child: ListView(padding: const EdgeInsets.all(16), children: [
         if (error != null) Card(child: Padding(padding: const EdgeInsets.all(14), child: Text(error!))),
-        Card(child: const Padding(padding: EdgeInsets.all(14), child: Text('Cash payments remain Pending OTP until customer verification is implemented. UPI payments remain Pending Verification until Admin review.', style: TextStyle(color: Colors.black87)))),
+        Card(child: const Padding(padding: EdgeInsets.all(14), child: Text('For Cash, request an OTP and ask the customer to verify it in their own app. UPI remains Pending Verification until Admin review.', style: TextStyle(color: Colors.black87)))),
         if (rows.isEmpty) const Padding(padding: EdgeInsets.all(28), child: Center(child: Text('No technician payments recorded yet.'))),
         ...rows.map((p) => Card(
           margin: const EdgeInsets.only(bottom: 10),
@@ -442,7 +451,9 @@ class _TechnicianPaymentsPageState extends State<TechnicianPaymentsPage> {
             title: Text('₹${p['amount'] ?? '0'}  •  ${p['mode'] ?? 'Payment'}', style: const TextStyle(fontWeight: FontWeight.w800)),
             subtitle: Text('${p['ticket_no'] ?? p['complaint_id'] ?? ''}\n${p['payment_status'] ?? p['status'] ?? 'Pending'}'),
             isThreeLine: true,
-            trailing: const Icon(Icons.chevron_right),
+            trailing: (p['mode']?.toString().toLowerCase() == 'cash' && (p['status']?.toString().toLowerCase() == 'pending'))
+              ? TextButton(onPressed: () => requestOtp(p['id'].toString()), child: const Text('REQUEST OTP'))
+              : const Icon(Icons.chevron_right),
           ),
         )),
       ]),
