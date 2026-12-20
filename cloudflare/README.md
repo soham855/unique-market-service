@@ -17,6 +17,7 @@ This directory contains the Cloudflare Worker deployed as `unique-market-api`.
 - Notifications: list, mark one read, mark all read.
 - Device tokens: authenticated Firebase Messaging token registration/removal in D1.
 - `POST /v1/files?key=...` — private R2 upload; authenticated technician/admin; 10 MB limit; JPEG/PNG/WebP/PDF only.
+- `GET /v1/files?key=...` — private R2 retrieval with admin, technician-owner and customer-ticket ownership checks.
 
 ## Flutter migration status
 The Customer, Technician and Admin Flutter entrypoints now initialize Firebase, use Firebase Phone OTP, resolve roles through the Worker, and use Cloudflare-backed service classes for operational data. Supabase Flutter has been removed from `pubspec.yaml`. This work is on the `cloudflare/migration-phase-1` branch and its Draft PR; it is not merged into the release branch.
@@ -24,7 +25,7 @@ The Customer, Technician and Admin Flutter entrypoints now initialize Firebase, 
 The three app screens now route their primary complaint, job, service report, payment, AMC and notification operations through Cloudflare. Device-token records are held in a dedicated D1 table. The Cloudflare API client and service adapters are shared across the three app targets.
 
 ## Important migration boundary
-This is a migration build, not yet a production cutover. Existing Supabase data remains intact and is not deleted. The D1 schema was generated from Supabase public table metadata and operational rows were copied, but PostgreSQL-specific constraints, RLS, triggers and defaults need explicit parity review. Existing private Supabase Storage objects have not yet been copied to R2. Firebase Phone Authentication must be enabled and tested on physical Android devices.
+This is a migration build, not yet a production cutover. Existing Supabase data remains intact and is not deleted. The D1 schema was generated from Supabase public table metadata. Exact row counts match across all 49 migrated operational tables; primary-key sets were also compared for profiles, customers, complaints, payments, notifications, AMC contracts, technicians and ticket status history, with no missing or extra IDs. PostgreSQL-specific constraints, RLS, triggers and defaults still need explicit parity review. Supabase Storage inventory currently shows 19 PDF objects (107,648 bytes) in the public `service-reports` bucket; their bytes have not yet been copied to R2. The other listed storage buckets currently contain no objects. Firebase Phone Authentication must be enabled and tested on physical Android devices.
 
 ## Required before production release
 1. Verify D1 table-by-table row counts and critical record integrity against Supabase.
