@@ -34,6 +34,11 @@ async function run(req,env){
  if(m==="OPTIONS")return new Response(null,{status:204,headers:CORS});
  if(p==="/health"&&m==="GET"){const h=await env.DB.prepare("SELECT status FROM app_health WHERE id=1").first();return out({ok:true,service:"Unique Market API",database:true,storage:!!env.FILES,status:h?.status||"unknown"});}
  if(p==="/_internal/legacy-storage-copy"&&m==="POST"){
+  const expected=env.MIGRATION_SECRET||"",provided=req.headers.get("X-Migration-Secret")||"";
+  if(!expected)return err("Migration endpoint is locked: configure MIGRATION_SECRET",503);
+  if(provided.length!==expected.length)return err("Unauthorized",401);
+  let diff=0;for(let i=0;i<expected.length;i++)diff|=expected.charCodeAt(i)^provided.charCodeAt(i);
+  if(diff!==0)return err("Unauthorized",401);
   const claim=await env.DB.prepare("INSERT OR IGNORE INTO legacy_storage_migrations (migration_key,copied_count,copied_bytes,completed_at) VALUES ('service-reports-public-pdf',0,0,'in_progress')").run();
   if(!claim.meta?.changes){
    const prior=await env.DB.prepare("SELECT copied_count,copied_bytes,completed_at FROM legacy_storage_migrations WHERE migration_key='service-reports-public-pdf'").first();
