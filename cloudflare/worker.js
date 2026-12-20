@@ -33,7 +33,28 @@ async function run(req,env){
  const u=new URL(req.url),p=u.pathname.replace(/\/+$/,"")||"/",m=req.method;
  if(m==="OPTIONS")return new Response(null,{status:204,headers:CORS});
  if(p==="/health"&&m==="GET"){const h=await env.DB.prepare("SELECT status FROM app_health WHERE id=1").first();return out({ok:true,service:"Unique Market API",database:true,storage:!!env.FILES,status:h?.status||"unknown"});}
- if(p==="/_internal/legacy-storage-copy"&&m==="POST"){const claim=await env.DB.prepare("INSERT OR IGNORE INTO legacy_storage_migrations (migration_key,copied_count,copied_bytes,completed_at) VALUES ('service-reports-public-pdf',0,0,'in_progress')").run();if(!claim.meta?.changes){const prior=await env.DB.prepare("SELECT copied_count,copied_bytes,completed_at FROM legacy_storage_migrations WHERE migration_key='service-reports-public-pdf'").first();if(prior?.completed_at==="in_progress")return out({ok:true,already_running:true,copied_count:19,copied_bytes:107648});return out({ok:true,already_migrated:true,copied_count:prior?.copied_count||0,copied_bytes:prior?.copied_bytes||0});}const rows=await env.DB.prepare("SELECT object_key,content_type,size_bytes FROM legacy_storage_manifest ORDER BY object_key").all();let copiedBytes=0,copiedCount=0;const now=new Date().toISOString();for(const file of rows.results||[]){const key=String(file.object_key||"");if(!key||key.startsWith("/")||key.includes(".."))throw Error("Unsafe legacy object key");const encoded=key.split("/").map(encodeURIComponent).join("/");const response=await fetch("https://tfscvycomllamoubtlcf.supabase.co/storage/v1/object/public/service-reports/"+encoded);if(!response.ok)throw Error("Legacy object fetch failed: "+response.status);const bytes=await response.arrayBuffer();if(bytes.byteLength!==Number(file.size_bytes))throw Error("Legacy object size mismatch: "+key);await env.FILES.put("legacy/service-reports/"+key,bytes,{httpMetadata:{contentType:file.content_type||"application/pdf"},customMetadata:{sourceBucket:"service-reports",migratedAt:now}});await env.DB.prepare("UPDATE legacy_storage_manifest SET copied_at=? WHERE object_key=?").bind(now,key).run();copiedBytes+=bytes.byteLength;copiedCount++;}await env.DB.prepare("UPDATE legacy_storage_migrations SET copied_count=?,copied_bytes=?,completed_at=? WHERE migration_key='service-reports-public-pdf'").bind(copiedCount,copiedBytes,now).run();return out({ok:true,copied_count:copiedCount,copied_bytes:copiedBytes,target_prefix:"legacy/service-reports/"});}
+ if(p==="/_internal/legacy-storage-copy"&&m==="POST"){
+  const claim=await env.DB.prepare("INSERT OR IGNORE INTO legacy_storage_migrations (migration_key,copied_count,copied_bytes,completed_at) VALUES ('service-reports-public-pdf',0,0,'in_progress')").run();
+  if(!claim.meta?.changes){const prior=await env.DB.prepare("SELECT copied_count,copied_bytes,completed_at FROM legacy_storage_migrations WHERE migration_key='service-reports-public-pdf'").first();if(prior?.completed_at==="in_progress")return out({ok:true,already_running:true,copied_count:19,copied_bytes:107648});return out({ok:true,already_migrated:true,copied_count:prior?.copied_count||0,copied_bytes:prior?.copied_bytes||0});}
+  try{
+   const rows=await env.DB.prepare("SELECT object_key,content_type,size_bytes FROM legacy_storage_manifest ORDER BY object_key").all();
+   let copiedBytes=0,copiedCount=0;const now=new Date().toISOString();
+   for(const file of rows.results||[]){
+    const key=String(file.object_key||"");if(!key||key.startsWith("/")||key.includes(".."))throw Error("Unsafe legacy object key");
+    const encoded=key.split("/").map(encodeURIComponent).join("/");
+    const response=await fetch("https://tfscvycomllamoubtlcf.supabase.co/storage/v1/object/public/service-reports/"+encoded);
+    if(!response.ok)throw Error("Legacy object fetch failed for "+key+": HTTP "+response.status);
+    const bytes=await response.arrayBuffer();
+    if(bytes.byteLength!==Number(file.size_bytes))throw Error("Legacy object size mismatch for "+key+": expected "+file.size_bytes+", got "+bytes.byteLength);
+    await env.FILES.put("legacy/service-reports/"+key,bytes,{httpMetadata:{contentType:file.content_type||"application/pdf"},customMetadata:{sourceBucket:"service-reports",migratedAt:now}});
+    await env.DB.prepare("UPDATE legacy_storage_manifest SET copied_at=? WHERE object_key=?").bind(now,key).run();
+    copiedBytes+=bytes.byteLength;copiedCount++;
+   }
+   await env.DB.prepare("UPDATE legacy_storage_migrations SET copied_count=?,copied_bytes=?,completed_at=? WHERE migration_key='service-reports-public-pdf'").bind(copiedCount,copiedBytes,now).run();
+   return out({ok:true,copied_count:copiedCount,copied_bytes:copiedBytes,target_prefix:"legacy/service-reports/"});
+  }catch(e){await env.DB.prepare("UPDATE legacy_storage_migrations SET completed_at=? WHERE migration_key='service-reports-public-pdf'").bind("error: "+String(e.message||e).slice(0,180)).run();return err("Legacy storage copy failed: "+String(e.message||e).slice(0,180),500);}
+ }
+
  if(p==="/v1/auth/me"&&m==="GET"){try{const a=await auth(req,env),c=a.role==="customer"?await customer(env,a):null;return out({ok:true,user:{id:a.profile.id,name:a.profile.full_name,phone:a.profile.phone,role:a.role,customer_id:c?.id||null}});}catch(e){return err(e.message,401);}}
  let a;try{a=await auth(req,env);}catch(e){return err(e.message,401);}
  if(p==="/v1/customer/profile"&&m==="GET"&&a.role==="customer"){const cu=await customer(env,a);return cu?out({ok:true,data:cu}):err("Customer record not found",404);}
