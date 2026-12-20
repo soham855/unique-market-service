@@ -179,11 +179,10 @@ class _LoginPageState extends State<LoginPage> {
   final otp = TextEditingController();
   bool sent = false, busy = false, remember = true;
 
-  bool get isEmail => identifier.text.trim().contains('@');
 
   Future<void> send() async {
     final value = identifier.text.trim();
-    if (value.isEmpty || (value.contains('@') && !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(value))) {
+    if (value.isEmpty || value.contains('@')) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Enter your registered mobile number.')),
       );
@@ -261,23 +260,23 @@ class _LoginPageState extends State<LoginPage> {
           if (!sent) ...[
             TextField(
               controller: identifier,
-              keyboardType: TextInputType.emailAddress,
-              autofillHints: const [AutofillHints.email, AutofillHints.telephoneNumber],
+              keyboardType: TextInputType.phone,
+              autofillHints: const [AutofillHints.telephoneNumber],
               decoration: const InputDecoration(
-                labelText: 'Registered Email or Mobile Number',
+                labelText: 'Registered Mobile Number',
                 helperText: 'New customer registration is not available in this app.',
                 prefixIcon: Icon(Icons.person_outline),
               ),
             ),
             CheckboxListTile(value: remember, onChanged: (v) => setState(() => remember = v ?? true), contentPadding: EdgeInsets.zero, title: const Text('Remember Me'), subtitle: const Text('Stay signed in for 15 days')),
           ] else
-            TextField(controller: otp, keyboardType: TextInputType.number, maxLength: 8, decoration: InputDecoration(labelText: isEmail ? 'Email Login Code' : 'SMS OTP', prefixIcon: const Icon(Icons.lock_outline))),
+            TextField(controller: otp, keyboardType: TextInputType.number, maxLength: 8, decoration: InputDecoration(labelText: 'SMS OTP', prefixIcon: const Icon(Icons.lock_outline))),
           const SizedBox(height: 12),
           SizedBox(width: double.infinity, height: 54, child: FilledButton(
             onPressed: busy ? null : (sent ? verify : send),
             child: busy ? const CircularProgressIndicator(color: Colors.white) : Text(sent ? 'VERIFY & CONTINUE' : 'SEND LOGIN CODE'),
           )),
-          if (sent) TextButton(onPressed: () => setState(() { sent = false; otp.clear(); }), child: const Text('Change email or mobile number')),
+          if (sent) TextButton(onPressed: () => setState(() { sent = false; otp.clear(); }), child: const Text('Change mobile number')),
           const SizedBox(height: 28),
           const Text('CCTV | IT Security | Service & AMC', style: TextStyle(fontWeight: FontWeight.w700)),
           const Text('Station Road, Hotel Rajdoot, Ichalkaranji\\n7350060071', style: TextStyle(color: Colors.black54)),
