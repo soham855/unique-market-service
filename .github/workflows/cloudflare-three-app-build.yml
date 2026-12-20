@@ -1,0 +1,81 @@
+name: Cloudflare three-app Android build validation
+
+on:
+  push:
+    branches:
+      - cloudflare/migration-phase-1
+    paths:
+      - 'flutter_app/**'
+      - '.github/workflows/cloudflare-three-app-build.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: flutter_app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.35.2'
+          channel: stable
+          cache: true
+      - name: Generate Android project
+        run: |
+          if [ ! -f android/app/build.gradle.kts ] && [ ! -f android/app/build.gradle ]; then
+            flutter create --project-name instant_services --org com.uniquemarket --platforms android .
+          fi
+          if [ -f android/app/build.gradle.kts ]; then
+            sed -i 's/applicationId = "com.uniquemarket.instant_services"/applicationId = "com.uniquemarket.instantservices"/' android/app/build.gradle.kts
+            sed -i 's/namespace = "com.uniquemarket.instant_services"/namespace = "com.uniquemarket.instantservices"/' android/app/build.gradle.kts
+          else
+            sed -i 's/applicationId "com.uniquemarket.instant_services"/applicationId "com.uniquemarket.instantservices"/' android/app/build.gradle
+            sed -i 's/namespace "com.uniquemarket.instant_services"/namespace "com.uniquemarket.instantservices"/' android/app/build.gradle
+          fi
+      - name: Configure Firebase Google Services
+        run: |
+          if [ -f android/settings.gradle.kts ]; then
+            grep -q 'com.google.gms.google-services' android/settings.gradle.kts || sed -i '/id("org.jetbrains.kotlin.android") version/a\    id("com.google.gms.google-services") version "4.4.3" apply false' android/settings.gradle.kts
+            grep -q 'id("com.google.gms.google-services")' android/app/build.gradle.kts || sed -i '/id("dev.flutter.flutter-gradle-plugin")/a\    id("com.google.gms.google-services")' android/app/build.gradle.kts
+          else
+            grep -q "com.google.gms.google-services" android/settings.gradle || sed -i "/id 'org.jetbrains.kotlin.android' version/a\    id 'com.google.gms.google-services' version '4.4.3' apply false" android/settings.gradle
+            grep -q "id 'com.google.gms.google-services'" android/app/build.gradle || sed -i "/id 'dev.flutter.flutter-gradle-plugin'/a\    id 'com.google.gms.google-services'" android/app/build.gradle
+          fi
+          test -f android/app/google-services.json
+          grep -q '"package_name": "com.uniquemarket.instantservices"' android/app/google-services.json
+      - name: Add Android permissions
+        run: |
+          MANIFEST=android/app/src/main/AndroidManifest.xml
+          grep -q 'android.permission.POST_NOTIFICATIONS' "$MANIFEST" || sed -i '/<manifest[^>]*>/a\    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>' "$MANIFEST"
+          grep -q 'android.permission.ACCESS_FINE_LOCATION' "$MANIFEST" || sed -i '/<manifest[^>]*>/a\    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>' "$MANIFEST"
+          grep -q 'android.permission.ACCESS_COARSE_LOCATION' "$MANIFEST" || sed -i '/<manifest[^>]*>/a\    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>' "$MANIFEST"
+      - name: Resolve dependencies and test
+        run: |
+          flutter pub get
+          flutter analyze --no-fatal-infos --no-fatal-warnings
+          flutter test
+      - name: Build Customer debug APK
+        run: flutter build apk --debug --target lib/main.dart
+      - name: Save Customer APK
+        run: |
+          mkdir -p build/unique-market-apks
+          cp build/app/outputs/flutter-apk/app-debug.apk build/unique-market-apks/unique-market-customer-debug.apk
+      - name: Build Technician debug APK
+        run: flutter build apk --debug --target lib/technician_main.dart
+      - name: Save Technician APK
+        run: cp build/app/outputs/flutter-apk/app-debug.apk build/unique-market-apks/unique-market-technician-debug.apk
+      - name: Build Admin debug APK
+        run: flutter build apk --debug --target lib/admin_main.dart
+      - name: Save Admin APK
+        run: cp build/app/outputs/flutter-apk/app-debug.apk build/unique-market-apks/unique-market-admin-debug.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unique-market-three-apps-debug-apks
+          path: flutter_app/build/unique-market-apks/*.apk
+          retention-days: 30
