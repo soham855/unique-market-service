@@ -291,6 +291,10 @@ class CloudflareApi {
     await _request('DELETE', '/v1/device-tokens', body: {'token': token});
   }
 
+  Future<void> markAllNotificationsRead() async {
+    await _request('PATCH', '/v1/notifications/read-all', body: const {});
+  }
+
   Future<void> markNotificationRead(String id) async {
     await _request('PATCH', '/v1/notifications/${Uri.encodeComponent(id)}/read', body: const {});
   }
