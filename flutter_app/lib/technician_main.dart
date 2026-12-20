@@ -114,7 +114,7 @@ class _TechnicianSessionGateState extends State<TechnicianSessionGate> {
       }
       final role=await AuthService().resolveRole(user.uid);
       if(role!='technician'){
-        await client.auth.signOut();
+        await FirebaseAuth.instance.signOut();
         if(mounted)setState((){loading=false;allowed=false;});
         return;
       }
