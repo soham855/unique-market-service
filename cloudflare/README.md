@@ -35,3 +35,8 @@ The D1 schema was generated from the current Supabase public table metadata. Ope
 6. Reconcile row counts and critical records; only then plan a controlled cutover.
 
 Never put Firebase service-account keys, Supabase service-role keys, or Cloudflare API tokens in source control or mobile apps.
+
+
+## Flutter API client foundation
+
+`flutter_app/lib/services/cloudflare_api.dart` provides a typed, authenticated HTTP client for the currently deployed phase-1 Worker routes. It expects a Firebase ID token provider and includes customer tickets/complaints, technician jobs/status, admin complaints/technicians/assignment, notifications, and private file upload. This is an additive migration layer only: current Flutter screens and service classes still use Supabase. Do not switch production apps to Cloudflare until remaining workflows are implemented, authentication and authorization are tested, and data/storage reconciliation is signed off.
