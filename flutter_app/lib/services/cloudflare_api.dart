@@ -149,13 +149,13 @@ class CloudflareApi {
 
   static Map<String, dynamic> _map(dynamic value) {
     if (value is Map<String, dynamic>) {
-      final data = value['data'];
+      final data = value['data'] ?? value['user'];
       if (data is Map) return Map<String, dynamic>.from(data);
       return value;
     }
     if (value is Map) {
       final map = Map<String, dynamic>.from(value);
-      final data = map['data'];
+      final data = map['data'] ?? map['user'];
       if (data is Map) return Map<String, dynamic>.from(data);
       return map;
     }
