@@ -20,7 +20,7 @@ const d10=x=>String(x||"").replace(/\D/g,"").slice(-10);
 async function auth(req,env){
  const a=req.headers.get("Authorization")||"";if(!a.startsWith("Bearer "))throw Error("Sign in required");
  const c=await verify(a.slice(7)),phone=c.phone_number||"",n=d10(phone);if(!n)throw Error("Verified mobile required");
- const profile=await env.DB.prepare("SELECT id,full_name,phone,role FROM profiles WHERE replace(replace(replace(phone,'+',''),' ',''),'-','') LIKE ? LIMIT 1").bind("%"+n).first();
+ const profile=await env.DB.prepare("SELECT id,full_name,phone,role FROM profiles WHERE replace(replace(replace(replace(replace(phone,'+',''),' ',''),'-',''),'(',''),')','') LIKE ? LIMIT 1").bind("%"+n).first();
  if(!profile)throw Error("Mobile number is not registered");
  return {claims:c,profile,role:String(profile.role||"").toLowerCase()};
 }
