@@ -274,6 +274,9 @@ class CloudflareApi {
           'labour_amount': labourAmount, 'other_amount': otherAmount});
   }
 
+  Future<List<Map<String, dynamic>>> adminLegacyFiles() async =>
+      _list(await _request('GET', '/v1/admin/legacy-files'));
+
   Future<Map<String, dynamic>> adminSummary() async =>
       _map(await _request('GET', '/v1/admin/summary'));
 
