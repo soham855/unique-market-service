@@ -159,9 +159,9 @@ class _TechnicianLoginPageState extends State<TechnicianLoginPage> {
   Future<void> verify() async {
     setState(() => busy = true);
     try {
-      final r = await AuthService(Supabase.instance.client).verifyOtp(identifier: phone(), token: otp.text);
+      final r = await AuthService().verifyOtp(identifier: phone(), token: otp.text, expectedRole: 'technician');
       if (r.user == null) throw Exception('OTP verification failed.');
-      final role = await AuthService(Supabase.instance.client).resolveRole(r.user!.id);
+      final role = await AuthService().resolveRole(r.user!.id);
       if (role != 'technician') {
         await FirebaseAuth.instance.signOut();
         throw Exception('This account is not a Technician account.');
@@ -238,7 +238,7 @@ class _TechnicianHomePageState extends State<TechnicianHomePage> {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('technician_remember_until_ms');
     await prefs.remove('technician_remember_me');
-    await Supabase.instance.client.auth.signOut();
+    await FirebaseAuth.instance.signOut();
     if (mounted) Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => const TechnicianLoginPage()), (_) => false);
   }
   @override
@@ -534,7 +534,7 @@ class _TechnicianNotificationsPageState extends State<TechnicianNotificationsPag
   @override void initState(){super.initState(); load(); _timer=Timer.periodic(const Duration(seconds:10), (_) => load());}
   @override void dispose(){_timer?.cancel(); super.dispose();}
   Future<void> load()async{
-    final user=Supabase.instance.client.auth.currentUser;
+    final user=FirebaseAuth.instance.currentUser;
     if(user==null){if(mounted)setState(()=>loading=false);return;}
     try{
       items=await CloudflareApiProvider.instance.notifications();
