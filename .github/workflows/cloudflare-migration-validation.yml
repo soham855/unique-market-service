@@ -6,6 +6,7 @@ on:
       - cloudflare/migration-phase-1
     paths:
       - 'flutter_app/**'
+      - 'cloudflare/**'
       - '.github/workflows/cloudflare-migration-validation.yml'
   workflow_dispatch:
 
@@ -17,6 +18,9 @@ jobs:
         working-directory: flutter_app
     steps:
       - uses: actions/checkout@v4
+      - name: Validate Cloudflare Worker JavaScript syntax
+        working-directory: .
+        run: node --check cloudflare/worker.js
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.35.2'
