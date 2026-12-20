@@ -58,13 +58,13 @@ jobs:
           groovy = Path("android/settings.gradle")
           if kts.exists():
               text = kts.read_text()
-              text, n = re.subn(r'(id\("org\.jetbrains\.kotlin\.android"\)\s+version\s+")([^"]+)(")', r'\g<1>2.3.0\3', text)
+              text, n = re.subn(r'(id\("org\.jetbrains\.kotlin\.android"\)\s+version\s+")([^"]+)(")', r'\g<1>2.3.21\3', text)
               if n == 0:
                   raise SystemExit("Kotlin plugin declaration not found")
               kts.write_text(text)
           elif groovy.exists():
               text = groovy.read_text()
-              text, n = re.subn(r"(id 'org\.jetbrains\.kotlin\.android' version ')([^']+)(')", r'\g<1>2.3.0\3', text)
+              text, n = re.subn(r"(id 'org\.jetbrains\.kotlin\.android' version ')([^']+)(')", r'\g<1>2.3.21\3', text)
               if n == 0:
                   raise SystemExit("Kotlin plugin declaration not found")
               groovy.write_text(text)
