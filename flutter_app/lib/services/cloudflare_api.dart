@@ -176,7 +176,9 @@ class CloudflareApi {
 
   Future<Map<String, dynamic>?> customerVisit(String id) async {
     final result = _map(await _request('GET', '/v1/customer/complaints/${Uri.encodeComponent(id)}/visit'));
-    if (result.containsKey('id')) return result;\n    return result['data'] is Map ? Map<String, dynamic>.from(result['data']) : null;
+    if (result.containsKey('id')) return result;
+    if (result.containsKey('id')) return result;
+    return result['data'] is Map ? Map<String, dynamic>.from(result['data']) : null;
   }
 
   Future<List<Map<String, dynamic>>> customerPayments(String id) async =>
@@ -190,11 +192,13 @@ class CloudflareApi {
 
   Future<Map<String, dynamic>?> customerServiceReport(String id) async {
     final result = _map(await _request('GET', '/v1/customer/complaints/${Uri.encodeComponent(id)}/report'));
+    if (result.containsKey('id')) return result;
     return result['data'] is Map ? Map<String, dynamic>.from(result['data']) : null;
   }
 
   Future<Map<String, dynamic>?> customerReview(String id) async {
     final result = _map(await _request('GET', '/v1/customer/complaints/${Uri.encodeComponent(id)}/review'));
+    if (result.containsKey('id')) return result;
     return result['data'] is Map ? Map<String, dynamic>.from(result['data']) : null;
   }
 
@@ -222,6 +226,7 @@ class CloudflareApi {
   Future<Map<String, dynamic>?> technicianReport(String complaintId) async {
     final result = _map(await _request('GET',
         '/v1/technician/jobs/${Uri.encodeComponent(complaintId)}/report'));
+    if (result.containsKey('id')) return result;
     return result['data'] is Map ? Map<String, dynamic>.from(result['data']) : null;
   }
 
