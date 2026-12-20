@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'firebase_options.dart';
+import 'services/cloudflare_api_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:geolocator/geolocator.dart';
-import 'config/supabase_config.dart';
 import 'services/auth_service.dart';
 import 'services/customer_service.dart';
 import 'services/push_notification_service.dart';
@@ -16,12 +18,7 @@ Future<void> main() async {
   Object? startupError;
   try {
     await SharedPreferences.getInstance();
-    if (SupabaseConfig.isConfigured) {
-      await Supabase.initialize(
-        url: SupabaseConfig.url,
-        publishableKey: SupabaseConfig.publishableKey,
-      );
-    }
+    await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   } catch (error, stackTrace) {
     startupError = error;
     debugPrint('APP_STARTUP_ERROR: $error');
@@ -91,9 +88,7 @@ class UniqueMarketApp extends StatelessWidget {
     ),
     home: startupError != null
         ? StartupErrorPage(error: startupError!)
-        : SupabaseConfig.isConfigured
-            ? const SessionGate()
-            : const Scaffold(body: Center(child: Text('Supabase is not configured.'))),
+        : const SessionGate(),
   );
 }
 
@@ -145,20 +140,19 @@ class _SessionGateState extends State<SessionGate>{
   @override void initState(){super.initState();check();}
   Future<void> check()async{
     if(mounted)setState((){loading=true;error=null;});
-    final client=Supabase.instance.client;
-    final session=client.auth.currentSession;
-    if(session==null){if(mounted)setState((){loading=false;allowed=false;});return;}
+    final user=FirebaseAuth.instance.currentUser;
+    if(user==null){if(mounted)setState((){loading=false;allowed=false;});return;}
     try {
       final prefs=await SharedPreferences.getInstance();
       final remember=prefs.getBool('remember_me')??true;
       final until=prefs.getInt('remember_until_ms');
       if(!remember || (until!=null && DateTime.now().millisecondsSinceEpoch>until)){
-        await client.auth.signOut();
+        await FirebaseAuth.instance.signOut();
         await prefs.remove('remember_until_ms');
         if(mounted)setState((){loading=false;allowed=false;});
         return;
       }
-      final role=await AuthService(client).resolveRole(session.user.id);
+      final role=await AuthService().resolveRole(user.uid);
       if(role!='customer'){
         await client.auth.signOut();
         if(mounted)setState((){loading=false;allowed=false;error='This login is not registered as a Customer account.';});
@@ -197,7 +191,7 @@ class _LoginPageState extends State<LoginPage> {
     }
     setState(() => busy = true);
     try {
-      await AuthService(Supabase.instance.client).sendOtp(value);
+      await AuthService().sendOtp(value);
       if (mounted) {
         setState(() { sent = true; busy = false; });
         ScaffoldMessenger.of(context).showSnackBar(
@@ -223,7 +217,7 @@ class _LoginPageState extends State<LoginPage> {
       if (r.user == null) throw Exception('OTP verification failed');
       final role = await AuthService(Supabase.instance.client).resolveRole(r.user!.id);
       if (role != 'customer') {
-        await Supabase.instance.client.auth.signOut();
+        await FirebaseAuth.instance.signOut();
         throw Exception('This account is not a Customer account.');
       }
       final prefs = await SharedPreferences.getInstance();
@@ -297,7 +291,7 @@ class CustomerHomePage extends StatefulWidget {
   @override State<CustomerHomePage> createState() => _CustomerHomePageState();
 }
 class _CustomerHomePageState extends State<CustomerHomePage> {
-  final service = CustomerService(Supabase.instance.client);
+  final service = CustomerService();
   Map<String,dynamic>? customer;
   List<Map<String,dynamic>> tickets = [];
   bool loading = true;
@@ -305,16 +299,16 @@ class _CustomerHomePageState extends State<CustomerHomePage> {
   Timer? _homeTimer;
   late final PushNotificationService pushService;
 
-  @override void initState() { super.initState(); pushService = PushNotificationService(Supabase.instance.client); pushService.initialize(); load(); _homeTimer = Timer.periodic(const Duration(seconds: 10), (_) => load()); }
+  @override void initState() { super.initState(); pushService = PushNotificationService(); pushService.initialize(); load(); _homeTimer = Timer.periodic(const Duration(seconds: 10), (_) => load()); }
   @override void dispose() { _homeTimer?.cancel(); super.dispose(); }
   Future<void> load() async {
     try {
       customer = await service.customer();
       tickets = await service.tickets();
-      final user = Supabase.instance.client.auth.currentUser;
+      final user = FirebaseAuth.instance.currentUser;
       if (user != null) {
-        final rows = await Supabase.instance.client.from('notifications').select('id').eq('user_id', user.id).isFilter('read_at', null);
-        unreadNotifications = rows.length;
+        final rows = await CloudflareApiProvider.instance.notifications();
+        unreadNotifications = rows.where((n) => n['read_at'] == null).length;
       }
     } finally {
       if (mounted) setState(() => loading = false);
@@ -405,7 +399,7 @@ class AmcContractsPage extends StatefulWidget {
   @override State<AmcContractsPage> createState()=>_AmcContractsPageState();
 }
 class _AmcContractsPageState extends State<AmcContractsPage>{
-  final service=CustomerService(Supabase.instance.client); List<Map<String,dynamic>> items=[]; bool loading=true; Timer? timer;
+  final service=CustomerService(); List<Map<String,dynamic>> items=[]; bool loading=true; Timer? timer;
   @override void initState(){super.initState();load();timer=Timer.periodic(const Duration(seconds:10),(_)=>load());}
   @override void dispose(){timer?.cancel();super.dispose();}
   Future<void> load()async{try{items=await service.amcContracts();}catch(_){items=[];}if(mounted)setState(()=>loading=false);}
@@ -435,8 +429,7 @@ class _CustomerNotificationsPageState extends State<CustomerNotificationsPage>{
     final user=Supabase.instance.client.auth.currentUser;
     if(user==null){if(mounted)setState(()=>loading=false);return;}
     try{
-      final rows=await Supabase.instance.client.from('notifications').select().eq('user_id',user.id).order('created_at',ascending:false).limit(100);
-      items=List<Map<String,dynamic>>.from(rows);
+      items=await CloudflareApiProvider.instance.notifications();
     }catch(_){}
     if(mounted)setState(()=>loading=false);
   }
@@ -447,7 +440,7 @@ class _CustomerNotificationsPageState extends State<CustomerNotificationsPage>{
     final complaintId=n['complaint_id']?.toString();
     if(complaintId==null||complaintId.isEmpty)return;
     try{
-      final ticket=await Supabase.instance.client.from('complaints').select().eq('id',complaintId).maybeSingle();
+      final ticket=await CustomerService().complaint(complaintId);
       if(ticket!=null&&mounted){
         await Navigator.push(context,MaterialPageRoute(builder:(_)=>TicketDetailsPage(ticket:Map<String,dynamic>.from(ticket))));
       }
@@ -455,7 +448,7 @@ class _CustomerNotificationsPageState extends State<CustomerNotificationsPage>{
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not open ticket.')));
     }
   }
-  Future<void> markRead(String id)async{try{await Supabase.instance.client.from('notifications').update({'read_at':DateTime.now().toUtc().toIso8601String()}).eq('id',id);await load();}catch(_){}}
+  Future<void> markRead(String id)async{try{await CloudflareApiProvider.instance.markNotificationRead(id);await load();}catch(_){}}
   String _time(dynamic value){
     final d=DateTime.tryParse((value??'').toString());
     if(d==null)return '';
@@ -594,7 +587,7 @@ class TicketDetailsPage extends StatefulWidget {
 }
 
 class _TicketDetailsPageState extends State<TicketDetailsPage> {
-  final service = CustomerService(Supabase.instance.client);
+  final service = CustomerService();
   Map<String,dynamic> currentTicket = {};
   Timer? _refreshTimer;
   Map<String,dynamic>? visit;
