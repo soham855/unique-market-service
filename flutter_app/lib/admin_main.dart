@@ -1,19 +1,18 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'firebase_options.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
-import 'config/supabase_config.dart';
 import 'services/auth_service.dart';
 import 'services/admin_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SharedPreferences.getInstance();
-  if (SupabaseConfig.isConfigured) {
-    await Supabase.initialize(url: SupabaseConfig.url, publishableKey: SupabaseConfig.publishableKey);
-  }
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   runApp(const AdminApp());
 }
 
@@ -74,7 +73,7 @@ class AdminApp extends StatelessWidget {
         ),
       ),
     ),
-    home: SupabaseConfig.isConfigured ? const AdminSessionGate() : const Scaffold(body: Center(child: Text('Supabase is not configured.'))),
+    home: const AdminSessionGate(),
   );
 }
 
@@ -88,13 +87,12 @@ class _AdminSessionGateState extends State<AdminSessionGate>{
   @override void initState(){super.initState();_check();}
   Future<void> _check()async{
     if(mounted)setState((){loading=true;error=null;});
-    final client=Supabase.instance.client;
-    final session=client.auth.currentSession;
-    if(session==null){if(mounted)setState(()=>loading=false);return;}
+    final user=FirebaseAuth.instance.currentUser;
+    if(user==null){if(mounted)setState(()=>loading=false);return;}
     try{
-      final role=await AuthService(client).resolveRole(session.user.id);
+      final role=await AuthService().resolveRole(user.uid);
       if(role!='admin'){
-        await client.auth.signOut();
+        await FirebaseAuth.instance.signOut();
         if(mounted)setState((){loading=false;allowed=false;error='This login is not registered as an Admin account.';});
         return;
       }
@@ -118,12 +116,12 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
   final mobile = TextEditingController(), otp = TextEditingController();
   bool sent=false,busy=false;
   String phone() { var p=mobile.text.trim(); if(p.startsWith('0'))p='+91'+p.substring(1); if(!p.startsWith('+'))p='+91'+p; return p; }
-  Future<void> send() async { setState(()=>busy=true); try { await AuthService(Supabase.instance.client).sendOtp(phone()); if(mounted)setState(()=>sent=true); } catch(e) { if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString()))); } finally { if(mounted)setState(()=>busy=false); } }
+  Future<void> send() async { setState(()=>busy=true); try { await AuthService().sendOtp(phone()); if(mounted)setState(()=>sent=true); } catch(e) { if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString()))); } finally { if(mounted)setState(()=>busy=false); } }
   Future<void> verify() async { setState(()=>busy=true); try {
-    final r=await AuthService(Supabase.instance.client).verifyOtp(identifier:phone(),token:otp.text);
+    final r=await AuthService().verifyOtp(identifier:phone(),token:otp.text,expectedRole:'admin');
     if(r.user==null)throw Exception('OTP verification failed.');
-    final role=await AuthService(Supabase.instance.client).resolveRole(r.user!.id);
-    if(role!='admin'){await Supabase.instance.client.auth.signOut();throw Exception('This account is not an Admin account.');}
+    final role=await AuthService().resolveRole(r.user!.id);
+    if(role!='admin'){await FirebaseAuth.instance.signOut();throw Exception('This account is not an Admin account.');}
     if(mounted)Navigator.pushAndRemoveUntil(context,MaterialPageRoute(builder:(_)=>const AdminHomePage()),(_)=>false);
   } catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));} finally {if(mounted)setState(()=>busy=false);}
   }
@@ -144,7 +142,7 @@ class AdminAmcRenewalsPage extends StatefulWidget {
   @override State<AdminAmcRenewalsPage> createState()=>_AdminAmcRenewalsPageState();
 }
 class _AdminAmcRenewalsPageState extends State<AdminAmcRenewalsPage>{
-  final service=AdminService(Supabase.instance.client); List<Map<String,dynamic>> items=[]; bool loading=true; Timer? timer;
+  final service=AdminService(); List<Map<String,dynamic>> items=[]; bool loading=true; Timer? timer;
   @override void initState(){super.initState();load();timer=Timer.periodic(const Duration(seconds:10),(_)=>load());}
   @override void dispose(){timer?.cancel();super.dispose();}
   Future<void> load()async{try{items=await service.amcRenewalRequests();}catch(_){items=[];}if(mounted)setState(()=>loading=false);}
@@ -180,12 +178,12 @@ class _AdminAmcRenewalsPageState extends State<AdminAmcRenewalsPage>{
 }
 class AdminHomePage extends StatefulWidget { const AdminHomePage({super.key}); @override State<AdminHomePage> createState()=>_AdminHomePageState(); }
 class _AdminHomePageState extends State<AdminHomePage> {
-  final service=AdminService(Supabase.instance.client);
+  final service=AdminService();
   Map<String,dynamic>? summary; List<Map<String,dynamic>> complaints=[]; List<Map<String,dynamic>> technicians=[]; int tab=0; bool loading=true; Timer? _timer;
   @override void initState(){super.initState();load();_timer=Timer.periodic(const Duration(seconds:10),(_)=>load());}
   @override void dispose(){_timer?.cancel();super.dispose();}
   Future<void> load() async { try { final s=await service.summary(); final c=await service.complaints(); final t=await service.technicians(); if(mounted)setState(() { summary=s; complaints=c; technicians=t; loading=false; }); } catch(e){if(mounted)setState(()=>loading=false);}}
-  Future<void> logout() async {await Supabase.instance.client.auth.signOut();if(mounted)Navigator.pushAndRemoveUntil(context,MaterialPageRoute(builder:(_)=>const AdminLoginPage()),(_)=>false);}
+  Future<void> logout() async {await FirebaseAuth.instance.signOut();if(mounted)Navigator.pushAndRemoveUntil(context,MaterialPageRoute(builder:(_)=>const AdminLoginPage()),(_)=>false);}
   @override Widget build(BuildContext context)=>Scaffold(
     appBar:AppBar(title:const Text('Admin Dashboard',style:TextStyle(fontWeight:FontWeight.w800)),actions:[IconButton(onPressed:load,icon:const Icon(Icons.refresh)),PopupMenuButton<String>(onSelected:(v){if(v=='logout')logout();},itemBuilder:(_)=>const[PopupMenuItem(value:'logout',child:Text('Logout'))])]),
     body:loading?const Center(child:CircularProgressIndicator()):RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(16),children:[
@@ -226,7 +224,7 @@ class AdminComplaintSheet extends StatefulWidget {
   @override State<AdminComplaintSheet> createState()=>_AdminComplaintSheetState();
 }
 class _AdminComplaintSheetState extends State<AdminComplaintSheet>{
-  final service=AdminService(Supabase.instance.client); String? techId; DateTime? visitAt; final note=TextEditingController(); bool busy=false;
+  final service=AdminService(); String? techId; DateTime? visitAt; final note=TextEditingController(); bool busy=false;
   @override void initState(){super.initState();techId=widget.complaint['technician_id']?.toString(); final v=widget.complaint['scheduled_visit_at']; if(v!=null)visitAt=DateTime.tryParse(v.toString())?.toLocal();}
   Future<void> save() async {if(techId==null||techId!.isEmpty){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Select a technician.')));return;}setState(()=>busy=true);try{await service.assignComplaint(widget.complaint['id'].toString(),techId!,visitAt,note:note.text);if(mounted){Navigator.pop(context);widget.onChanged();ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Technician assigned.')));}}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}finally{if(mounted)setState(()=>busy=false);}}
   @override Widget build(BuildContext context)=>Padding(padding:EdgeInsets.only(bottom:MediaQuery.of(context).viewInsets.bottom),child:ListView(shrinkWrap:true,padding:const EdgeInsets.all(18),children:[
