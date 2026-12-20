@@ -13,28 +13,7 @@ permissions:
   contents: write
 
 jobs:
-  migrate-legacy-pdfs:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Copy and verify all 19 legacy service-report PDFs
-        env:
-          MIGRATION_SECRET: ${{ secrets.CLOUDFLARE_MIGRATION_SECRET }}
-        run: |
-          if [ -z "$MIGRATION_SECRET" ]; then
-            echo "::error::PDF migration blocked: configure CLOUDFLARE_MIGRATION_SECRET in GitHub Actions and the matching MIGRATION_SECRET in the Cloudflare Worker."
-            exit 1
-          fi
-          curl -fsS --retry 2 --retry-delay 5 -X POST https://unique-market-api.uniquemarket-amc.workers.dev/_internal/legacy-storage-copy -H "X-Migration-Secret: $MIGRATION_SECRET" -o /tmp/legacy-storage-migration.json
-          cat /tmp/legacy-storage-migration.json
-          python3 - <<'PY'
-          import json
-          with open('/tmp/legacy-storage-migration.json') as f:
-              data = json.load(f)
-          assert data.get('ok') is True, data
-          assert data.get('copied_count') == 19, data
-          assert data.get('copied_bytes') == 107648, data
-          print(data)
-          PY
+jobs:
   build:
     runs-on: ubuntu-latest
     defaults:
