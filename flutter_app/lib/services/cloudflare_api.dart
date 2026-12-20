@@ -177,7 +177,6 @@ class CloudflareApi {
   Future<Map<String, dynamic>?> customerVisit(String id) async {
     final result = _map(await _request('GET', '/v1/customer/complaints/${Uri.encodeComponent(id)}/visit'));
     if (result.containsKey('id')) return result;
-    if (result.containsKey('id')) return result;
     return result['data'] is Map ? Map<String, dynamic>.from(result['data']) : null;
   }
 
