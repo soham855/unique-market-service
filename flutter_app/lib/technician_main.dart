@@ -328,6 +328,86 @@ class _TechnicianHomePageState extends State<TechnicianHomePage> {
 }
 
 
+class TechnicianPaymentEntryPage extends StatefulWidget {
+  final TechnicianService service;
+  final String complaintId;
+  final String ticketNo;
+  const TechnicianPaymentEntryPage({super.key, required this.service, required this.complaintId, required this.ticketNo});
+  @override State<TechnicianPaymentEntryPage> createState() => _TechnicianPaymentEntryPageState();
+}
+
+class _TechnicianPaymentEntryPageState extends State<TechnicianPaymentEntryPage> {
+  final amount = TextEditingController();
+  final utr = TextEditingController();
+  final notes = TextEditingController();
+  String mode = 'Cash';
+  bool saving = false;
+  @override void dispose() { amount.dispose(); utr.dispose(); notes.dispose(); super.dispose(); }
+  Future<void> submit() async {
+    final value = double.tryParse(amount.text.trim());
+    if (value == null || value <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter a valid amount.')));
+      return;
+    }
+    if (mode == 'UPI' && utr.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter UPI UTR/reference number.')));
+      return;
+    }
+    setState(() => saving = true);
+    try {
+      await widget.service.recordPayment(widget.complaintId,
+        amount: value, mode: mode,
+        referenceNo: mode == 'UPI' ? utr.text.trim() : null,
+        notes: notes.text.trim().isEmpty ? null : notes.text.trim(),
+      );
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    } finally { if (mounted) setState(() => saving = false); }
+  }
+  @override Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Record Payment')),
+    body: ListView(padding: const EdgeInsets.all(18), children: [
+      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(widget.ticketNo, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
+        const SizedBox(height: 8),
+        const Text('Record the amount received for this assigned service. Payment confirmation is controlled by the Admin/customer verification workflow.'),
+      ]))),
+      const SizedBox(height: 14),
+      TextField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Amount received (₹)', prefixIcon: Icon(Icons.currency_rupee))),
+      const SizedBox(height: 12),
+      DropdownButtonFormField<String>(
+        value: mode,
+        decoration: const InputDecoration(labelText: 'Payment mode'),
+        items: const [
+          DropdownMenuItem(value: 'Cash', child: Text('Cash')),
+          DropdownMenuItem(value: 'UPI', child: Text('UPI')),
+        ],
+        onChanged: saving ? null : (v) { if (v != null) setState(() => mode = v); },
+      ),
+      if (mode == 'UPI') ...[
+        const SizedBox(height: 12),
+        TextField(controller: utr, decoration: const InputDecoration(labelText: 'UPI UTR / Reference Number')),
+      ],
+      const SizedBox(height: 12),
+      TextField(controller: notes, maxLines: 3, decoration: const InputDecoration(labelText: 'Notes (optional)')),
+      if (mode == 'Cash') const Padding(
+        padding: EdgeInsets.only(top: 14),
+        child: Text('Cash will be saved as Pending OTP. It cannot be confirmed until the customer verifies the payment OTP.', style: TextStyle(color: Colors.deepOrange, fontWeight: FontWeight.w600)),
+      ) else const Padding(
+        padding: EdgeInsets.only(top: 14),
+        child: Text('UPI will be saved as Pending Verification until Admin review.', style: TextStyle(color: Colors.black54, fontWeight: FontWeight.w600)),
+      ),
+      const SizedBox(height: 20),
+      SizedBox(height: 52, child: FilledButton(
+        onPressed: saving ? null : submit,
+        child: saving ? const CircularProgressIndicator() : const Text('SUBMIT PAYMENT'),
+      )),
+    ]),
+  );
+}
+
+
 class TechnicianPaymentsPage extends StatefulWidget {
   final TechnicianService service;
   const TechnicianPaymentsPage({super.key, required this.service});
@@ -885,6 +965,17 @@ class _TechnicianJobDetailsPageState extends State<TechnicianJobDetailsPage> {
               Expanded(child: TextField(controller: other, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Other ₹', border: OutlineInputBorder()))),
             ]),
           ]))),
+          SizedBox(height: 50, child: OutlinedButton.icon(
+            onPressed: busy ? null : () async {
+              final saved = await Navigator.push<bool>(context, MaterialPageRoute(
+                builder: (_) => TechnicianPaymentEntryPage(service: service, complaintId: j['id'].toString(), ticketNo: (j['ticket_no'] ?? j['complaint_no'] ?? '').toString()),
+              ));
+              if (saved == true && mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Payment recorded. Check its pending status in Payments.')));
+            },
+            icon: const Icon(Icons.add_card_outlined),
+            label: const Text('RECORD CUSTOMER PAYMENT'),
+          )),
+          const SizedBox(height: 10),
           Card(child: ListTile(leading: Icon(otpOk ? Icons.verified : Icons.pin_outlined), title: Text(otpOk ? 'Customer OTP Verified' : 'Customer OTP Verification'), subtitle: Text(otpOk ? 'Customer approved service completion.' : 'Ask the customer for the OTP shown in their Customer App.'), trailing: otpOk ? const Icon(Icons.check_circle) : null)),
           if (!otpOk) Row(children: [
             Expanded(child: TextField(controller: otp, keyboardType: TextInputType.number, maxLength: 6, decoration: const InputDecoration(labelText: 'Customer OTP', border: OutlineInputBorder()))),
