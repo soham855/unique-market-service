@@ -11,10 +11,11 @@ class CloudflareAuthService {
   CloudflareAuthService({
     FirebaseAuth? firebaseAuth,
     CloudflareApi? api,
-  })  : _auth = firebaseAuth ?? FirebaseAuth.instance,
+  })  : _firebaseAuth = firebaseAuth,
         _api = api;
 
-  final FirebaseAuth _auth;
+  final FirebaseAuth? _firebaseAuth;
+  FirebaseAuth get _auth => _firebaseAuth ?? FirebaseAuth.instance;
   final CloudflareApi? _api;
   String? _verificationId;
   int? _resendToken;
