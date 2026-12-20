@@ -5,7 +5,7 @@ BEFORE UPDATE OF status ON payments
 FOR EACH ROW
 WHEN NEW.mode = 'Cash'
  AND NEW.source = 'technician'
- AND lower(NEW.status) = 'confirmed'
+ AND lower(NEW.status) IN ('confirmed', 'approved', 'paid', 'completed')
  AND lower(OLD.status) <> 'confirmed'
  AND NOT EXISTS (
    SELECT 1
