@@ -19,6 +19,9 @@ This directory contains the Cloudflare Worker deployed as `unique-market-api`.
 - `POST /v1/files?key=...` — private R2 upload; authenticated technician/admin; 10 MB limit; JPEG/PNG/WebP/PDF only.
 - `GET /v1/files?key=...` — private R2 retrieval with admin, technician-owner and customer-ticket ownership checks.
 
+## Ticket-number parity update
+The Worker source now allocates complaint numbers using the D1 global counter and the Supabase financial-year format `UM-YYZZ/NN`. The counter is atomic (SQLite upsert with `RETURNING`) and does not reset at financial-year rollover. Existing ticket numbers are not rewritten. The D1 migration `migrations/0002_ticket_number_integrity.sql` adds a unique partial index and a trigger that rejects ticket-number changes. This migration was applied and verified on the empty `unique-market-staging` database: allocation returned sequential values 1 and 2, duplicate numbers were rejected, and ticket-number edits were blocked. Synthetic test rows and the test counter were removed afterward. The Worker source change is on this migration branch only; it has not been deployed to the production Worker or applied to the production D1 database.
+
 ## Flutter migration status
 The Customer, Technician and Admin Flutter entrypoints now initialize Firebase, use Firebase Phone OTP, resolve roles through the Worker, and use Cloudflare-backed service classes for operational data. Supabase Flutter has been removed from `pubspec.yaml`. This work is on the `cloudflare/migration-phase-1` branch and its Draft PR; it is not merged into the release branch.
 
