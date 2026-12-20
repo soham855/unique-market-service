@@ -50,6 +50,9 @@ class CustomerService {
   Future<List<Map<String, dynamic>>> paymentsForComplaint(String complaintId) =>
       _api.customerPayments(complaintId);
 
+  Future<void> verifyCashPaymentOtp(String paymentId, String otp) =>
+      _api.verifyCustomerCashPaymentOtp(paymentId, otp);
+
   Future<Map<String, dynamic>> recordPayment({
     required String complaintId,
     required double amount,
