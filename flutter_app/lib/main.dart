@@ -786,74 +786,143 @@ class PaymentPage extends StatefulWidget {
   @override State<PaymentPage> createState() => _PaymentPageState();
 }
 class _PaymentPageState extends State<PaymentPage> {
-  final amount=TextEditingController(), utr=TextEditingController(), cashOtp=TextEditingController();
-  String mode='UPI'; bool busy=false,loading=true,verifyingCash=false; Map<String,dynamic>? report; List<Map<String,dynamic>> payments=[];
-  double _num(dynamic v)=>double.tryParse((v??0).toString())??0;
-  double get serviceTotal=>_num(report?['labour_amount'])+_num(report?['other_amount']);
-  double get approvedPaid=>payments.fold(0.0,(s,p){final st=(p['payment_status']??p['status']??'').toString().toLowerCase();return s+(['approved','paid','completed','confirmed'].contains(st)?_num(p['amount']):0);});
-  double get due=>(serviceTotal-approvedPaid).clamp(0,double.infinity);
-  @override void initState(){super.initState();load();}
-  Future<void> load()async{try{final id=widget.complaint['id'].toString();final svc=CustomerService();report=await svc.serviceReport(id);payments=await svc.paymentsForComplaint(id);if(amount.text.trim().isEmpty&&due>0)amount.text=due.toStringAsFixed(2);}catch(_){}if(mounted)setState(()=>loading=false);}
-  @override void dispose(){amount.dispose();utr.dispose();cashOtp.dispose();super.dispose();}
-  Future<void> verifyCashPayment(String paymentId)async{
-    final code=cashOtp.text.trim();
-    if(!RegExp(r'^\d{6}  Future<void> submit()async{
-    final value=double.tryParse(amount.text.trim());
-    if(value==null||value<=0){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Enter a valid amount.')));return;}
-    if(serviceTotal>0&&value>due+0.01){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Maximum payable balance is ₹${due.toStringAsFixed(2)}.')));return;}
-    if(mode=='UPI'&&utr.text.trim().isEmpty){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Enter UTR / reference number after payment.')));return;}
-    setState(()=>busy=true);try{await CustomerService().recordPayment(complaintId:widget.complaint['id'].toString(),amount:value,mode:mode,referenceNo:utr.text.trim().isEmpty?null:utr.text.trim());if(!mounted)return;ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Payment submitted. Admin verification is pending.')));Navigator.pop(context);}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}finally{if(mounted)setState(()=>busy=false);}
-  }
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Payment'),actions:[IconButton(onPressed:loading?null:load,icon:const Icon(Icons.refresh))]),body:loading?const Center(child:CircularProgressIndicator()):ListView(padding:const EdgeInsets.all(18),children:[
-    const Text('Service Payment',style:TextStyle(fontSize:24,fontWeight:FontWeight.w900)),const SizedBox(height:6),Text('Ticket: '+(widget.complaint['ticket_no']??widget.complaint['complaint_no']??'-').toString(),style:const TextStyle(color:Colors.black54)),const SizedBox(height:18),
-    Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(children:[_amountRow('Service Charges',serviceTotal),_amountRow('Approved Paid',approvedPaid),const Divider(),_amountRow('Balance Due',due,bold:true)]))),
-    if(payments.any((p)=>(p['mode']??'').toString().toLowerCase()=='cash'&&(p['source']??'').toString()=='technician'&&(p['status']??'').toString().toLowerCase()=='pending'))Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      const Text('Verify Technician Cash Collection',style:TextStyle(fontWeight:FontWeight.w800,fontSize:16)),
-      const SizedBox(height:6),
-      const Text('Open Notifications to view the OTP sent to your account, then enter it here. The code expires in 5 minutes.'),
-      TextField(controller:cashOtp,keyboardType:TextInputType.number,maxLength:6,decoration:const InputDecoration(labelText:'6-digit customer OTP')),
-      ...payments.where((p)=>(p['mode']??'').toString().toLowerCase()=='cash'&&(p['source']??'').toString()=='technician'&&(p['status']??'').toString().toLowerCase()=='pending').map((p)=>SizedBox(width:double.infinity,child:FilledButton(onPressed:verifyingCash?null:()=>verifyCashPayment(p['id'].toString()),child:verifyingCash?const CircularProgressIndicator():Text('VERIFY ₹'+_num(p['amount']).toStringAsFixed(2))))),
-    ]))),
-    const SizedBox(height:18),if(serviceTotal<=0)const Card(child:Padding(padding:EdgeInsets.all(14),child:Text('Final service charges are not available yet. You can still submit a payment amount.'))),const SizedBox(height:8),
-    TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Amount',prefixText:'₹ ')),const SizedBox(height:16),
-    const Text('Payment Mode',style:TextStyle(fontWeight:FontWeight.w700)),const SizedBox(height:8),
-    Wrap(spacing:8,children:['UPI','Cash'].map((m)=>ChoiceChip(label:Text(m),selected:mode==m,onSelected:(_)=>setState(()=>mode=m))).toList()),
-    if(mode=='UPI')...[
-      const SizedBox(height:16),const Card(child:Padding(padding:EdgeInsets.all(16),child:Text('Pay using your UPI app, then enter the UTR / reference number below.'))),const SizedBox(height:12),
-      TextField(controller:utr,decoration:const InputDecoration(labelText:'UTR / Reference Number'))],
-    if(payments.any((p)=>(p['payment_status']??p['status']??'').toString().toLowerCase()=='pending'))const Padding(padding:EdgeInsets.only(top:12),child:Text('A payment is already awaiting admin verification.',style:TextStyle(color:Colors.orange))),
-    const SizedBox(height:24),SizedBox(height:54,child:FilledButton(onPressed:busy?null:submit,child:busy?const CircularProgressIndicator(color:Colors.white):const Text('SUBMIT PAYMENT')))
-  ]));
-  Widget _amountRow(String label,double value,{bool bold=false})=>Padding(padding:const EdgeInsets.symmetric(vertical:4),child:Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Text(label,style:TextStyle(fontWeight:bold?FontWeight.w900:FontWeight.w500)),Text('₹'+value.toStringAsFixed(2),style:TextStyle(fontWeight:bold?FontWeight.w900:FontWeight.w700))]));
-}
+  final amount = TextEditingController();
+  final utr = TextEditingController();
+  final cashOtp = TextEditingController();
+  String mode = 'UPI';
+  bool busy = false, loading = true, verifyingCash = false;
+  Map<String,dynamic>? report;
+  List<Map<String,dynamic>> payments = [];
+  double _num(dynamic v) => double.tryParse((v ?? 0).toString()) ?? 0;
+  double get serviceTotal => _num(report?['labour_amount']) + _num(report?['other_amount']);
+  double get approvedPaid => payments.fold(0.0, (s,p) {
+    final st = (p['payment_status'] ?? p['status'] ?? '').toString().toLowerCase();
+    return s + (['approved','paid','completed','confirmed'].contains(st) ? _num(p['amount']) : 0);
+  });
+  double get due => (serviceTotal - approvedPaid).clamp(0, double.infinity);
+  bool _isTechnicianCash(Map<String,dynamic> p) =>
+      (p['mode'] ?? '').toString().toLowerCase() == 'cash' &&
+      (p['source'] ?? '').toString() == 'technician' &&
+      (p['status'] ?? '').toString().toLowerCase().startsWith('pending');
 
-).hasMatch(code)){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Enter the 6-digit OTP from your notifications.')));return;}
-    setState(()=>verifyingCash=true);
-    try{await CustomerService().verifyCashPaymentOtp(paymentId,code);cashOtp.clear();await load();if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Cash payment verified successfully.')));}
-    catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
-    finally{if(mounted)setState(()=>verifyingCash=false);}
+  @override void initState() { super.initState(); load(); }
+  Future<void> load() async {
+    try {
+      final id = widget.complaint['id'].toString();
+      final svc = CustomerService();
+      report = await svc.serviceReport(id);
+      payments = await svc.paymentsForComplaint(id);
+      if (amount.text.trim().isEmpty && due > 0) amount.text = due.toStringAsFixed(2);
+    } catch (_) {}
+    if (mounted) setState(() => loading = false);
   }
-  Future<void> submit()async{
-    final value=double.tryParse(amount.text.trim());
-    if(value==null||value<=0){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Enter a valid amount.')));return;}
-    if(serviceTotal>0&&value>due+0.01){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Maximum payable balance is ₹${due.toStringAsFixed(2)}.')));return;}
-    if(mode=='UPI'&&utr.text.trim().isEmpty){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Enter UTR / reference number after payment.')));return;}
-    setState(()=>busy=true);try{await CustomerService().recordPayment(complaintId:widget.complaint['id'].toString(),amount:value,mode:mode,referenceNo:utr.text.trim().isEmpty?null:utr.text.trim());if(!mounted)return;ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Payment submitted. Admin verification is pending.')));Navigator.pop(context);}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}finally{if(mounted)setState(()=>busy=false);}
+  @override void dispose() { amount.dispose(); utr.dispose(); cashOtp.dispose(); super.dispose(); }
+
+  Future<void> verifyCashPayment(String paymentId) async {
+    final code = cashOtp.text.trim();
+    if (!RegExp(r'^\d{6}$').hasMatch(code)) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter the 6-digit OTP from your notifications.')));
+      return;
+    }
+    setState(() => verifyingCash = true);
+    try {
+      await CustomerService().verifyCashPaymentOtp(paymentId, code);
+      cashOtp.clear();
+      await load();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Cash payment verified successfully.')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    } finally {
+      if (mounted) setState(() => verifyingCash = false);
+    }
   }
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Payment'),actions:[IconButton(onPressed:loading?null:load,icon:const Icon(Icons.refresh))]),body:loading?const Center(child:CircularProgressIndicator()):ListView(padding:const EdgeInsets.all(18),children:[
-    const Text('Service Payment',style:TextStyle(fontSize:24,fontWeight:FontWeight.w900)),const SizedBox(height:6),Text('Ticket: '+(widget.complaint['ticket_no']??widget.complaint['complaint_no']??'-').toString(),style:const TextStyle(color:Colors.black54)),const SizedBox(height:18),
-    Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(children:[_amountRow('Service Charges',serviceTotal),_amountRow('Approved Paid',approvedPaid),const Divider(),_amountRow('Balance Due',due,bold:true)]))),
-    const SizedBox(height:18),if(serviceTotal<=0)const Card(child:Padding(padding:EdgeInsets.all(14),child:Text('Final service charges are not available yet. You can still submit a payment amount.'))),const SizedBox(height:8),
-    TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Amount',prefixText:'₹ ')),const SizedBox(height:16),
-    const Text('Payment Mode',style:TextStyle(fontWeight:FontWeight.w700)),const SizedBox(height:8),
-    Wrap(spacing:8,children:['UPI','Cash'].map((m)=>ChoiceChip(label:Text(m),selected:mode==m,onSelected:(_)=>setState(()=>mode=m))).toList()),
-    if(mode=='UPI')...[
-      const SizedBox(height:16),const Card(child:Padding(padding:EdgeInsets.all(16),child:Text('Pay using your UPI app, then enter the UTR / reference number below.'))),const SizedBox(height:12),
-      TextField(controller:utr,decoration:const InputDecoration(labelText:'UTR / Reference Number'))],
-    if(payments.any((p)=>(p['payment_status']??p['status']??'').toString().toLowerCase()=='pending'))const Padding(padding:EdgeInsets.only(top:12),child:Text('A payment is already awaiting admin verification.',style:TextStyle(color:Colors.orange))),
-    const SizedBox(height:24),SizedBox(height:54,child:FilledButton(onPressed:busy?null:submit,child:busy?const CircularProgressIndicator(color:Colors.white):const Text('SUBMIT PAYMENT')))
-  ]));
-  Widget _amountRow(String label,double value,{bool bold=false})=>Padding(padding:const EdgeInsets.symmetric(vertical:4),child:Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Text(label,style:TextStyle(fontWeight:bold?FontWeight.w900:FontWeight.w500)),Text('₹'+value.toStringAsFixed(2),style:TextStyle(fontWeight:bold?FontWeight.w900:FontWeight.w700))]));
+
+  Future<void> submit() async {
+    final value = double.tryParse(amount.text.trim());
+    if (value == null || value <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter a valid amount.')));
+      return;
+    }
+    if (serviceTotal > 0 && value > due + 0.01) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Maximum payable balance is ₹${due.toStringAsFixed(2)}.')));
+      return;
+    }
+    if (mode == 'UPI' && utr.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter UTR / reference number after payment.')));
+      return;
+    }
+    setState(() => busy = true);
+    try {
+      await CustomerService().recordPayment(
+        complaintId: widget.complaint['id'].toString(),
+        amount: value,
+        mode: mode,
+        referenceNo: utr.text.trim().isEmpty ? null : utr.text.trim(),
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Payment submitted. Admin verification is pending.')));
+      Navigator.pop(context);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Payment'), actions: [IconButton(onPressed: loading ? null : load, icon: const Icon(Icons.refresh))]),
+    body: loading ? const Center(child: CircularProgressIndicator()) : ListView(padding: const EdgeInsets.all(18), children: [
+      const Text('Service Payment', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900)),
+      const SizedBox(height: 6),
+      Text('Ticket: ${(widget.complaint['ticket_no'] ?? widget.complaint['complaint_no'] ?? '-').toString()}', style: const TextStyle(color: Colors.black54)),
+      const SizedBox(height: 18),
+      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(children: [
+        _amountRow('Service Charges', serviceTotal),
+        _amountRow('Approved Paid', approvedPaid),
+        const Divider(),
+        _amountRow('Balance Due', due, bold: true),
+      ]))),
+      if (payments.any(_isTechnicianCash)) Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Verify Technician Cash Collection', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+        const SizedBox(height: 6),
+        const Text('Open Notifications to view the OTP sent to your account, then enter it here. The code expires in 5 minutes.'),
+        TextField(controller: cashOtp, keyboardType: TextInputType.number, maxLength: 6, decoration: const InputDecoration(labelText: '6-digit customer OTP')),
+        ...payments.where(_isTechnicianCash).map((p) => SizedBox(
+          width: double.infinity,
+          child: FilledButton(
+            onPressed: verifyingCash ? null : () => verifyCashPayment(p['id'].toString()),
+            child: verifyingCash ? const CircularProgressIndicator() : Text('VERIFY ₹${_num(p['amount']).toStringAsFixed(2)}'),
+          ),
+        )),
+      ]))),
+      const SizedBox(height: 18),
+      if (serviceTotal <= 0) const Card(child: Padding(padding: EdgeInsets.all(14), child: Text('Final service charges are not available yet. You can still submit a payment amount.'))),
+      const SizedBox(height: 8),
+      TextField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Amount', prefixText: '₹ ')),
+      const SizedBox(height: 16),
+      const Text('Payment Mode', style: TextStyle(fontWeight: FontWeight.w700)),
+      const SizedBox(height: 8),
+      Wrap(spacing: 8, children: ['UPI','Cash'].map((m) => ChoiceChip(label: Text(m), selected: mode == m, onSelected: (_) => setState(() => mode = m)).toList()),
+      if (mode == 'UPI') ...[
+        const SizedBox(height: 16),
+        const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('Pay using your UPI app, then enter the UTR / reference number below.'))),
+        const SizedBox(height: 12),
+        TextField(controller: utr, decoration: const InputDecoration(labelText: 'UTR / Reference Number')),
+      ],
+      if (payments.any((p) => (p['payment_status'] ?? p['status'] ?? '').toString().toLowerCase().startsWith('pending')))
+        const Padding(padding: EdgeInsets.only(top: 12), child: Text('A payment is already awaiting verification.', style: TextStyle(color: Colors.orange))),
+      const SizedBox(height: 24),
+      SizedBox(height: 54, child: FilledButton(onPressed: busy ? null : submit, child: busy ? const CircularProgressIndicator(color: Colors.white) : const Text('SUBMIT PAYMENT'))),
+    ]),
+  );
+
+  Widget _amountRow(String label, double value, {bool bold = false}) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+      Text(label, style: TextStyle(fontWeight: bold ? FontWeight.w900 : FontWeight.w500)),
+      Text('₹${value.toStringAsFixed(2)}', style: TextStyle(fontWeight: bold ? FontWeight.w900 : FontWeight.w700)),
+    ]),
+  );
 }
 
 class InvoicePage extends StatefulWidget {
