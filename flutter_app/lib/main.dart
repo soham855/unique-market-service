@@ -154,7 +154,7 @@ class _SessionGateState extends State<SessionGate>{
       }
       final role=await AuthService().resolveRole(user.uid);
       if(role!='customer'){
-        await client.auth.signOut();
+        await FirebaseAuth.instance.signOut();
         if(mounted)setState((){loading=false;allowed=false;error='This login is not registered as a Customer account.';});
         return;
       }
@@ -185,7 +185,7 @@ class _LoginPageState extends State<LoginPage> {
     final value = identifier.text.trim();
     if (value.isEmpty || (value.contains('@') && !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(value))) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter a valid registered email or mobile number.')),
+        const SnackBar(content: Text('Enter your registered mobile number.')),
       );
       return;
     }
@@ -195,7 +195,7 @@ class _LoginPageState extends State<LoginPage> {
       if (mounted) {
         setState(() { sent = true; busy = false; });
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(isEmail ? 'Login code sent to your registered email.' : 'OTP sent to your registered mobile number.')),
+          const SnackBar(content: Text('OTP sent to your registered mobile number.')),
         );
       }
     } catch (e) {
@@ -210,12 +210,13 @@ class _LoginPageState extends State<LoginPage> {
   Future<void> verify() async {
     setState(() => busy = true);
     try {
-      final r = await AuthService(Supabase.instance.client).verifyOtp(
+      final r = await AuthService().verifyOtp(
         identifier: identifier.text.trim(),
         token: otp.text,
+        expectedRole: 'customer',
       );
       if (r.user == null) throw Exception('OTP verification failed');
-      final role = await AuthService(Supabase.instance.client).resolveRole(r.user!.id);
+      final role = await AuthService().resolveRole(r.user!.id);
       if (role != 'customer') {
         await FirebaseAuth.instance.signOut();
         throw Exception('This account is not a Customer account.');
@@ -315,7 +316,7 @@ class _CustomerHomePageState extends State<CustomerHomePage> {
     }
   }
   Future<void> logout() async {
-    await Supabase.instance.client.auth.signOut();
+    await Supabase.instance.FirebaseAuth.instance.signOut();
     final prefs=await SharedPreferences.getInstance();
     await prefs.remove('remember_until_ms');
     if (mounted) Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => const LoginPage()), (_) => false);
@@ -426,7 +427,7 @@ class _CustomerNotificationsPageState extends State<CustomerNotificationsPage>{
   @override void initState(){super.initState();load(); _timer=Timer.periodic(const Duration(seconds:10), (_) => load());}
   @override void dispose(){_timer?.cancel();super.dispose();}
   Future<void> load()async{
-    final user=Supabase.instance.client.auth.currentUser;
+    final user=FirebaseAuth.instance.currentUser;
     if(user==null){if(mounted)setState(()=>loading=false);return;}
     try{
       items=await CloudflareApiProvider.instance.notifications();
@@ -508,7 +509,7 @@ class _RaiseComplaintPageState extends State<RaiseComplaintPage> {
     }
     setState(() => busy = true);
     try {
-      final ticket = await CustomerService(Supabase.instance.client).createComplaint(
+      final ticket = await CustomerService().createComplaint(
         category: category, serviceType: serviceType, description: description.text.trim(),
         address: address.text.trim(), latitude: position?.latitude, longitude: position?.longitude, preferredVisit: visit,
       );
@@ -758,7 +759,7 @@ class CustomerPaymentsPage extends StatefulWidget {
   @override State<CustomerPaymentsPage> createState()=>_CustomerPaymentsPageState();
 }
 class _CustomerPaymentsPageState extends State<CustomerPaymentsPage>{
-  final service=CustomerService(Supabase.instance.client);
+  final service=CustomerService();
   List<Map<String,dynamic>> tickets=[];
   Map<String,List<Map<String,dynamic>>> paymentMap={};
   bool loading=true; Timer? timer;
@@ -793,13 +794,13 @@ class _PaymentPageState extends State<PaymentPage> {
   double get approvedPaid=>payments.fold(0.0,(s,p){final st=(p['payment_status']??p['status']??'').toString().toLowerCase();return s+(['approved','paid','completed'].contains(st)?_num(p['amount']):0);});
   double get due=>(serviceTotal-approvedPaid).clamp(0,double.infinity);
   @override void initState(){super.initState();load();}
-  Future<void> load()async{try{final id=widget.complaint['id'].toString();final svc=CustomerService(Supabase.instance.client);report=await svc.serviceReport(id);payments=await svc.paymentsForComplaint(id);if(amount.text.trim().isEmpty&&due>0)amount.text=due.toStringAsFixed(2);}catch(_){}if(mounted)setState(()=>loading=false);}
+  Future<void> load()async{try{final id=widget.complaint['id'].toString();final svc=CustomerService();report=await svc.serviceReport(id);payments=await svc.paymentsForComplaint(id);if(amount.text.trim().isEmpty&&due>0)amount.text=due.toStringAsFixed(2);}catch(_){}if(mounted)setState(()=>loading=false);}
   Future<void> submit()async{
     final value=double.tryParse(amount.text.trim());
     if(value==null||value<=0){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Enter a valid amount.')));return;}
     if(serviceTotal>0&&value>due+0.01){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Maximum payable balance is ₹${due.toStringAsFixed(2)}.')));return;}
     if(mode=='UPI'&&utr.text.trim().isEmpty){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Enter UTR / reference number after payment.')));return;}
-    setState(()=>busy=true);try{await CustomerService(Supabase.instance.client).recordPayment(complaintId:widget.complaint['id'].toString(),amount:value,mode:mode,referenceNo:utr.text.trim().isEmpty?null:utr.text.trim());if(!mounted)return;ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Payment submitted. Admin verification is pending.')));Navigator.pop(context);}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}finally{if(mounted)setState(()=>busy=false);}
+    setState(()=>busy=true);try{await CustomerService().recordPayment(complaintId:widget.complaint['id'].toString(),amount:value,mode:mode,referenceNo:utr.text.trim().isEmpty?null:utr.text.trim());if(!mounted)return;ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Payment submitted. Admin verification is pending.')));Navigator.pop(context);}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}finally{if(mounted)setState(()=>busy=false);}
   }
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Payment'),actions:[IconButton(onPressed:loading?null:load,icon:const Icon(Icons.refresh))]),body:loading?const Center(child:CircularProgressIndicator()):ListView(padding:const EdgeInsets.all(18),children:[
     const Text('Service Payment',style:TextStyle(fontSize:24,fontWeight:FontWeight.w900)),const SizedBox(height:6),Text('Ticket: '+(widget.complaint['ticket_no']??widget.complaint['complaint_no']??'-').toString(),style:const TextStyle(color:Colors.black54)),const SizedBox(height:18),
@@ -824,7 +825,7 @@ class InvoicePage extends StatefulWidget {
   @override State<InvoicePage> createState()=>_InvoicePageState();
 }
 class _InvoicePageState extends State<InvoicePage>{
-  final service=CustomerService(Supabase.instance.client);
+  final service=CustomerService();
   Map<String,dynamic>? report;
   List<Map<String,dynamic>> payments=[];
   bool loading=true;
@@ -908,7 +909,7 @@ class _InvoicePageState extends State<InvoicePage>{
 }
 class ProfilePage extends StatefulWidget { const ProfilePage({super.key}); @override State<ProfilePage> createState()=>_ProfilePageState(); }
 class _ProfilePageState extends State<ProfilePage>{
-  final service=CustomerService(Supabase.instance.client); Map<String,dynamic>? customer;
+  final service=CustomerService(); Map<String,dynamic>? customer;
   @override void initState(){super.initState();load();} Future<void> load()async{final c=await service.customer();if(mounted)setState(()=>customer=c);}
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Profile')),body:ListView(padding:const EdgeInsets.all(18),children:[
     const CircleAvatar(radius:42,child:Icon(Icons.person_outline,size:42)),const SizedBox(height:14),
@@ -929,14 +930,14 @@ class _SettingsPageState extends State<SettingsPage>{
   Future<void> save(String k,dynamic v)async{final p=await SharedPreferences.getInstance();if(v is bool)await p.setBool(k,v);if(v is String)await p.setString(k,v);}
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Settings')),body:ListView(children:[
     SwitchListTile(title:const Text('Remember Me'),subtitle:const Text('Keep me signed in for 15 days'),value:remember,onChanged:(v){setState(()=>remember=v);save('remember_me',v);}),
-    SwitchListTile(title:const Text('Notifications'),subtitle:const Text('Service and payment updates'),value:notifications,onChanged:(v)async{setState(()=>notifications=v);await save('notifications',v);try{await PushNotificationService(Supabase.instance.client).setNotificationsEnabled(v);}catch(_){}}),
+    SwitchListTile(title:const Text('Notifications'),subtitle:const Text('Service and payment updates'),value:notifications,onChanged:(v)async{setState(()=>notifications=v);await save('notifications',v);try{await PushNotificationService().setNotificationsEnabled(v);}catch(_){}}),
     ListTile(title:const Text('Language'),subtitle:Text(language),onTap:()async{final v=await showDialog<String>(context:context,builder:(_)=>SimpleDialog(title:const Text('Language'),children:[SimpleDialogOption(onPressed:()=>Navigator.pop(context,'English'),child:const Text('English')),SimpleDialogOption(onPressed:()=>Navigator.pop(context,'Marathi'),child:const Text('Marathi'))]));if(v!=null){setState(()=>language=v);save('language',v);}}),
     const Divider(),
     ListTile(leading:const Icon(Icons.phone_outlined),title:const Text('Call Unique Market'),subtitle:const Text('7350060071'),onTap:()async{try{await launchUrl(Uri(scheme:'tel',path:'7350060071'));}catch(_){}}),
     ListTile(leading:const Icon(Icons.logout_outlined),title:const Text('Logout'),onTap:()async{
       final ok=await showDialog<bool>(context:context,builder:(_)=>AlertDialog(title:const Text('Logout?'),content:const Text('You will need to verify OTP again to sign in.'),actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('CANCEL')),FilledButton(onPressed:()=>Navigator.pop(context,true),child:const Text('LOGOUT'))]));
       if(ok!=true)return;
-      await Supabase.instance.client.auth.signOut();
+      await Supabase.instance.FirebaseAuth.instance.signOut();
       final p=await SharedPreferences.getInstance();await p.remove('remember_until_ms');
       if(context.mounted)Navigator.pushAndRemoveUntil(context,MaterialPageRoute(builder:(_)=>const LoginPage()),(_)=>false);
     })
