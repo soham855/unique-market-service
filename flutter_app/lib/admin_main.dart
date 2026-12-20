@@ -244,8 +244,92 @@ class _ComplaintsPageState extends State<ComplaintsPage>{String status='All';Lis
 @override void initState(){super.initState();load();}Future<void>load()async{try{final r=await widget.service.complaints(status:status);final t=await widget.service.technicians();if(mounted)setState((){rows=r;techs=t;loading=false;});}catch(_){if(mounted)setState(()=>loading=false);}}
 @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Complaints')),body:Column(children:[SingleChildScrollView(scrollDirection:Axis.horizontal,padding:const EdgeInsets.all(12),child:Row(children:tabs.map((s)=>Padding(padding:const EdgeInsets.only(right:8),child:ChoiceChip(label:Text(s),selected:status==s,onSelected:(_){setState(()=>status=s);load();}))).toList())),Expanded(child:loading?const Center(child:CircularProgressIndicator()):RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.fromLTRB(12,0,12,18),children:rows.map((c)=>AdminComplaintTile(complaint:c,technicians:techs,onChanged:load)).toList()))) ]));}
 
-class PaymentsPage extends StatefulWidget { final AdminService service; const PaymentsPage({super.key,required this.service}); @override State<PaymentsPage> createState()=>_PaymentsPageState(); }
-class _PaymentsPageState extends State<PaymentsPage>{ String status='All'; List<Map<String,dynamic>> rows=[]; bool loading=true; Timer? _timer; final tabs=['All','pending','approved','rejected']; @override void initState(){super.initState();load();_timer=Timer.periodic(const Duration(seconds:10),(_)=>load());} @override void dispose(){_timer?.cancel();super.dispose();} Future<void>load()async{try{rows=await widget.service.payments(status:status);if(mounted)setState(()=>loading=false);}catch(e){if(mounted){setState(()=>loading=false);ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}}} Future<void>update(String id,String s)async{try{await widget.service.updatePayment(id,s);await load();if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Payment '+s+'.')));}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}} @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Payments')),body:Column(children:[SingleChildScrollView(scrollDirection:Axis.horizontal,padding:const EdgeInsets.all(12),child:Row(children:tabs.map((s)=>Padding(padding:const EdgeInsets.only(right:8),child:ChoiceChip(label:Text(s),selected:status==s,onSelected:(_){setState(()=>status=s);load();}))).toList())),Expanded(child:loading?const Center(child:CircularProgressIndicator()):RefreshIndicator(onRefresh:load,child:ListView.builder(padding:const EdgeInsets.fromLTRB(12,0,12,18),itemCount:rows.length,itemBuilder:(_,i){final p=rows[i];final st=(p['payment_status']??p['status']??'pending').toString();final amount=p['amount']??0;return Card(margin:const EdgeInsets.only(bottom:10),child:ListTile(leading:const CircleAvatar(child:Icon(Icons.currency_rupee)),title:Text('₹'+amount.toString(),style:const TextStyle(fontWeight:FontWeight.w800)),subtitle:Text(((p['ticket_no']??'No Ticket').toString()+' • '+(p['customer_name']??'Customer').toString())+'\\n'+(p['mode']??'-').toString()+' • UTR/Ref: '+(p['reference_no']??'-').toString()+'\\n'+(p['payment_date']??'').toString()),isThreeLine:true,trailing:st.toLowerCase()=='pending'?Row(mainAxisSize:MainAxisSize.min,children:[IconButton(onPressed:()=>update(p['id'].toString(),'rejected'),icon:const Icon(Icons.close)),IconButton(onPressed:()=>update(p['id'].toString(),'approved'),icon:const Icon(Icons.check))]):Chip(label:Text(st)),));}))) ])); }
+class PaymentsPage extends StatefulWidget {
+  final AdminService service;
+  const PaymentsPage({super.key, required this.service});
+  @override State<PaymentsPage> createState() => _PaymentsPageState();
+}
+class _PaymentsPageState extends State<PaymentsPage> {
+  String status = 'All';
+  List<Map<String,dynamic>> rows = [];
+  bool loading = true;
+  Timer? _timer;
+  final tabs = const ['All','Pending OTP','Pending Verification','confirmed','approved','rejected'];
+  @override void initState() { super.initState(); load(); _timer = Timer.periodic(const Duration(seconds: 10), (_) => load()); }
+  @override void dispose() { _timer?.cancel(); super.dispose(); }
+  Future<void> load() async {
+    try {
+      final data = await widget.service.payments(status: status);
+      if (mounted) setState(() { rows = data; loading = false; });
+    } catch (e) {
+      if (mounted) { setState(() => loading = false); ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString()))); }
+    }
+  }
+  Future<void> update(String id, String next) async {
+    try {
+      await widget.service.updatePayment(id, next);
+      await load();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Payment ' + next + '.')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
+  @override Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Payments')),
+    body: Column(children: [
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.all(12),
+        child: Row(children: tabs.map((s) => Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: ChoiceChip(label: Text(s == 'All' ? s : s[0].toUpperCase() + s.substring(1)), selected: status == s,
+            onSelected: (_) { setState(() { status = s; loading = true; }); load(); }),
+        )).toList()),
+      ),
+      Expanded(child: loading ? const Center(child: CircularProgressIndicator()) : RefreshIndicator(
+        onRefresh: load,
+        child: rows.isEmpty
+          ? ListView(children: const [SizedBox(height: 100), Center(child: Text('No payments in this category.'))])
+          : ListView.builder(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 18),
+            itemCount: rows.length,
+            itemBuilder: (_, i) {
+              final p = rows[i];
+              final st = (p['payment_status'] ?? p['status'] ?? 'Pending').toString();
+              final normalized = st.toLowerCase();
+              final mode = (p['mode'] ?? '-').toString();
+              final isTechnicianCash = mode.toLowerCase() == 'cash' && (p['source'] ?? '').toString() == 'technician';
+              final isPending = normalized.startsWith('pending');
+              final canApprove = isPending && !isTechnicianCash;
+              final amount = p['amount'] ?? 0;
+              final detail = [
+                (p['ticket_no'] ?? 'No Ticket').toString(),
+                (p['customer_name'] ?? 'Customer').toString(),
+                mode + ' • Ref: ' + (p['reference_no'] ?? '-').toString(),
+                (p['payment_date'] ?? '').toString(),
+                if (isTechnicianCash && normalized == 'pending otp') 'Customer OTP verification required before approval.',
+              ].where((x) => x.isNotEmpty).join('\n');
+              return Card(
+                margin: const EdgeInsets.only(bottom: 10),
+                child: ListTile(
+                  leading: const CircleAvatar(child: Icon(Icons.currency_rupee)),
+                  title: Text('₹' + amount.toString(), style: const TextStyle(fontWeight: FontWeight.w800)),
+                  subtitle: Text(detail),
+                  isThreeLine: true,
+                  trailing: isPending
+                    ? Column(mainAxisSize: MainAxisSize.min, children: [
+                        if (canApprove) IconButton(tooltip: 'Approve UPI payment', onPressed: () => update(p['id'].toString(), 'approved'), icon: const Icon(Icons.check_circle_outline)),
+                        IconButton(tooltip: 'Reject payment', onPressed: () => update(p['id'].toString(), 'rejected'), icon: const Icon(Icons.cancel_outlined)),
+                      ])
+                    : Chip(label: Text(st)),
+                ),
+              );
+            },
+          ),
+      )),
+    ]),
+  );
+}
 
 class ReportsPage extends StatefulWidget{final AdminService service;const ReportsPage({super.key,required this.service});@override State<ReportsPage> createState()=>_ReportsPageState();}
 class _ReportsPageState extends State<ReportsPage>{bool loading=true;List<Map<String,dynamic>> complaints=[],payments=[],visits=[],technicians=[];
