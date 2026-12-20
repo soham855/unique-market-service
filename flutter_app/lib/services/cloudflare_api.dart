@@ -168,6 +168,106 @@ class CloudflareApi {
     return rows.map((row) => Map<String, dynamic>.from(row as Map)).toList();
   }
 
+
+  Future<Map<String, dynamic>?> customerComplaint(String id) async {
+    final result = _map(await _request('GET', '/v1/customer/complaints/${Uri.encodeComponent(id)}'));
+    return result;
+  }
+
+  Future<Map<String, dynamic>?> customerVisit(String id) async {
+    final result = _map(await _request('GET', '/v1/customer/complaints/${Uri.encodeComponent(id)}/visit'));
+    return result['data'] is Map ? Map<String, dynamic>.from(result['data']) : null;
+  }
+
+  Future<List<Map<String, dynamic>>> customerPayments(String id) async =>
+      _list(await _request('GET', '/v1/customer/complaints/${Uri.encodeComponent(id)}/payments'));
+
+  Future<Map<String, dynamic>> recordCustomerPayment(String id, {
+    required double amount, required String mode, String? referenceNo,
+  }) async => _map(await _request('POST',
+      '/v1/customer/complaints/${Uri.encodeComponent(id)}/payments',
+      body: {'amount': amount, 'mode': mode, if (referenceNo != null) 'reference_no': referenceNo}));
+
+  Future<Map<String, dynamic>?> customerServiceReport(String id) async {
+    final result = _map(await _request('GET', '/v1/customer/complaints/${Uri.encodeComponent(id)}/report'));
+    return result['data'] is Map ? Map<String, dynamic>.from(result['data']) : null;
+  }
+
+  Future<Map<String, dynamic>?> customerReview(String id) async {
+    final result = _map(await _request('GET', '/v1/customer/complaints/${Uri.encodeComponent(id)}/review'));
+    return result['data'] is Map ? Map<String, dynamic>.from(result['data']) : null;
+  }
+
+  Future<Map<String, dynamic>> saveCustomerReview(String id, int rating, {String? feedback}) async =>
+      _map(await _request('POST', '/v1/customer/complaints/${Uri.encodeComponent(id)}/review',
+          body: {'rating': rating, if (feedback != null) 'feedback': feedback}));
+
+  Future<List<Map<String, dynamic>>> customerAmc() async =>
+      _list(await _request('GET', '/v1/customer/amc'));
+
+  Future<List<Map<String, dynamic>>> customerAmcRenewals() async =>
+      _list(await _request('GET', '/v1/customer/amc/renewals'));
+
+  Future<void> requestAmcRenewal(String id, {String? notes}) async {
+    await _request('POST', '/v1/customer/amc/${Uri.encodeComponent(id)}/renew',
+        body: {if (notes != null) 'notes': notes});
+  }
+
+  Future<List<Map<String, dynamic>>> technicianCompletedJobs() async =>
+      _list(await _request('GET', '/v1/technician/completed-jobs'));
+
+  Future<List<Map<String, dynamic>>> technicianReports() async =>
+      _list(await _request('GET', '/v1/technician/reports'));
+
+  Future<Map<String, dynamic>?> technicianReport(String complaintId) async {
+    final result = _map(await _request('GET',
+        '/v1/technician/jobs/${Uri.encodeComponent(complaintId)}/report'));
+    return result['data'] is Map ? Map<String, dynamic>.from(result['data']) : null;
+  }
+
+  Future<Map<String, dynamic>> startTechnicianVisit(String complaintId, {String? diagnosis}) async =>
+      _map(await _request('POST', '/v1/technician/jobs/${Uri.encodeComponent(complaintId)}/report',
+          body: {if (diagnosis != null) 'diagnosis': diagnosis}));
+
+  Future<void> updateTechnicianReport(String reportId, Map<String, dynamic> fields) async {
+    await _request('PATCH', '/v1/technician/reports/${Uri.encodeComponent(reportId)}', body: fields);
+  }
+
+  Future<void> verifyTechnicianCustomerOtp(String reportId, String otp) async {
+    await _request('POST', '/v1/technician/reports/${Uri.encodeComponent(reportId)}/verify-otp', body: {'otp': otp});
+  }
+
+  Future<void> completeTechnicianVisit(String complaintId, {
+    String? workDone, String? partsUsed, double labourAmount = 0, double otherAmount = 0,
+  }) async {
+    await _request('POST', '/v1/technician/jobs/${Uri.encodeComponent(complaintId)}/complete',
+        body: {'work_done': workDone, 'parts_used': partsUsed,
+          'labour_amount': labourAmount, 'other_amount': otherAmount});
+  }
+
+  Future<Map<String, dynamic>> adminSummary() async =>
+      _map(await _request('GET', '/v1/admin/summary'));
+
+  Future<List<Map<String, dynamic>>> adminCustomers() async =>
+      _list(await _request('GET', '/v1/admin/customers'));
+
+  Future<List<Map<String, dynamic>>> adminPayments({String? status}) async =>
+      _list(await _request('GET', '/v1/admin/payments', query: status == null ? null : {'status': status}));
+
+  Future<void> adminUpdatePayment(String id, String status) async {
+    await _request('PATCH', '/v1/admin/payments/${Uri.encodeComponent(id)}', body: {'status': status});
+  }
+
+  Future<List<Map<String, dynamic>>> adminReport(String type) async =>
+      _list(await _request('GET', '/v1/admin/reports/${Uri.encodeComponent(type)}'));
+
+  Future<List<Map<String, dynamic>>> adminAmcRenewals() async =>
+      _list(await _request('GET', '/v1/admin/amc-renewals'));
+
+  Future<void> adminUpdateAmcRenewal(String id, String status) async {
+    await _request('PATCH', '/v1/admin/amc-renewals/${Uri.encodeComponent(id)}', body: {'status': status});
+  }
+
   void close() => _http.close();
 }
 
