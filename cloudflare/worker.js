@@ -35,7 +35,12 @@ async function run(req,env){
  if(p==="/health"&&m==="GET"){const h=await env.DB.prepare("SELECT status FROM app_health WHERE id=1").first();return out({ok:true,service:"Unique Market API",database:true,storage:!!env.FILES,status:h?.status||"unknown"});}
  if(p==="/_internal/legacy-storage-copy"&&m==="POST"){
   const claim=await env.DB.prepare("INSERT OR IGNORE INTO legacy_storage_migrations (migration_key,copied_count,copied_bytes,completed_at) VALUES ('service-reports-public-pdf',0,0,'in_progress')").run();
-  if(!claim.meta?.changes){const prior=await env.DB.prepare("SELECT copied_count,copied_bytes,completed_at FROM legacy_storage_migrations WHERE migration_key='service-reports-public-pdf'").first();if(prior?.completed_at==="in_progress")return out({ok:true,already_running:true,copied_count:19,copied_bytes:107648});return out({ok:true,already_migrated:true,copied_count:prior?.copied_count||0,copied_bytes:prior?.copied_bytes||0});}
+  if(!claim.meta?.changes){
+   const prior=await env.DB.prepare("SELECT copied_count,copied_bytes,completed_at FROM legacy_storage_migrations WHERE migration_key='service-reports-public-pdf'").first();
+   if(prior?.completed_at==="in_progress")return out({ok:true,already_running:true,copied_count:prior?.copied_count||0,copied_bytes:prior?.copied_bytes||0});
+   if(prior?.completed_at&&!String(prior.completed_at).startsWith("error:"))return out({ok:true,already_migrated:true,copied_count:prior.copied_count||0,copied_bytes:prior.copied_bytes||0});
+   await env.DB.prepare("UPDATE legacy_storage_migrations SET completed_at='in_progress' WHERE migration_key='service-reports-public-pdf' AND completed_at=?").bind(prior?.completed_at||null).run();
+  }
   try{
    const rows=await env.DB.prepare("SELECT object_key,content_type,size_bytes FROM legacy_storage_manifest ORDER BY object_key").all();
    let copiedBytes=0,copiedCount=0;const now=new Date().toISOString();
