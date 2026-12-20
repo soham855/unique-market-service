@@ -29,6 +29,18 @@ jobs:
           flutter-version: '3.35.2'
           channel: stable
           cache: true
+      - name: Smoke test deployed Cloudflare API
+        run: |
+          curl -fsS --retry 5 --retry-delay 3 https://unique-market-api.uniquemarket-amc.workers.dev/health -o /tmp/unique-market-health.json
+          python3 - <<'PY'
+          import json
+          with open('/tmp/unique-market-health.json') as f:
+              data = json.load(f)
+          assert data.get('ok') is True, data
+          assert data.get('database') is True, data
+          assert data.get('storage') is True, data
+          print(data)
+          PY
       - name: Generate Android project
         run: |
           if [ ! -f android/app/build.gradle.kts ] && [ ! -f android/app/build.gradle ]; then
