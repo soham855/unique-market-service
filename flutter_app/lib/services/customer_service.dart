@@ -1,34 +1,22 @@
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'cloudflare_api_provider.dart';
 
+/// Customer data access is routed through the authenticated Cloudflare Worker.
+/// The optional positional argument keeps older widget construction sites
+/// source-compatible while the screens are being migrated.
 class CustomerService {
-  final SupabaseClient client;
-  CustomerService(this.client);
+  CustomerService([Object? legacyClient]);
+
+  final _api = CloudflareApiProvider.instance;
 
   Future<Map<String, dynamic>?> profile() async {
-    final user = client.auth.currentUser;
-    if (user == null) return null;
-    return await client.from('profiles').select().eq('id', user.id).maybeSingle();
+    try { return await _api.me(); } catch (_) { return null; }
   }
 
   Future<Map<String, dynamic>?> customer() async {
-    final user = client.auth.currentUser;
-    if (user == null) return null;
-    final id = user.id;
-    return await client.from('customers')
-        .select()
-        .or('user_id.eq.' + id + ',profile_id.eq.' + id)
-        .maybeSingle();
+    try { return await _api.customerProfile(); } catch (_) { return null; }
   }
 
-  Future<List<Map<String, dynamic>>> tickets() async {
-    final customer = await this.customer();
-    if (customer == null) return [];
-    final rows = await client.from('complaints')
-        .select()
-        .eq('customer_id', customer['id'])
-        .order('created_at', ascending: false);
-    return List<Map<String, dynamic>>.from(rows);
-  }
+  Future<List<Map<String, dynamic>>> tickets() => _api.customerTickets();
 
   Future<Map<String, dynamic>> createComplaint({
     required String category,
@@ -39,136 +27,63 @@ class CustomerService {
     double? longitude,
     DateTime? preferredVisit,
   }) async {
-    final customer = await this.customer();
-    if (customer == null) throw Exception('Customer profile not found');
-    final now = DateTime.now().toUtc();
-    final payload = <String, dynamic>{
-      'customer_id': customer['id'],
-      'customer_name': customer['name'],
-      'customer_phone': customer['mobile'],
-      'company_name': customer['company_name'],
+    return _api.createComplaint({
       'category': category,
       'service_type': serviceType,
-      'title': serviceType + ' - ' + category,
       'description': description,
       'address': address,
-      'location_text': address,
-      'latitude': latitude,
-      'longitude': longitude,
-      'location_captured_at': latitude != null ? now.toIso8601String() : null,
-      'scheduled_visit_at': preferredVisit?.toUtc().toIso8601String(),
-      'scheduled_visit_date': preferredVisit == null ? null : DateTime(
-        preferredVisit.year, preferredVisit.month, preferredVisit.day,
-      ).toIso8601String().substring(0, 10),
-      'status': 'New',
-      'priority': 'Normal',
-    };
-    final result = await client.from('complaints').insert(payload).select().single();
-    return Map<String, dynamic>.from(result);
-  }
-  Future<Map<String, dynamic>?> complaint(String complaintId) async {
-    final customer = await this.customer();
-    if (customer == null) return null;
-    final row = await client.from('complaints').select().eq('id', complaintId).eq('customer_id', customer['id']).maybeSingle();
-    return row == null ? null : Map<String, dynamic>.from(row);
+      if (latitude != null) 'latitude': latitude,
+      if (longitude != null) 'longitude': longitude,
+      if (preferredVisit != null) 'scheduled_visit_at': preferredVisit.toUtc().toIso8601String(),
+      if (preferredVisit != null) 'scheduled_visit_date':
+          DateTime(preferredVisit.year, preferredVisit.month, preferredVisit.day)
+              .toIso8601String().substring(0, 10),
+    });
   }
 
-  Future<Map<String, dynamic>?> visitForComplaint(String complaintId) async {
-    final rows = await client.from('service_visits').select().eq('complaint_id', complaintId).order('created_at', ascending: false).limit(1);
-    if (rows.isEmpty) return null;
-    final visit = Map<String, dynamic>.from(rows.first);
-    final technicianId = visit['technician_id']?.toString();
-    if (technicianId != null && technicianId.isNotEmpty) {
-      final tech = await client.from('technicians').select('name,mobile').eq('id', technicianId).maybeSingle();
-      if (tech != null) {
-        visit['technician_name'] = tech['name'];
-        visit['technician_mobile'] = tech['mobile'];
-      }
-    }
-    return visit;
-  }
+  Future<Map<String, dynamic>?> complaint(String complaintId) =>
+      _api.customerComplaint(complaintId);
 
-  Future<List<Map<String, dynamic>>> paymentsForComplaint(String complaintId) async {
-    final rows = await client.from('payments').select().eq('complaint_id', complaintId).order('created_at', ascending: false);
-    return List<Map<String, dynamic>>.from(rows);
-  }
+  Future<Map<String, dynamic>?> visitForComplaint(String complaintId) =>
+      _api.customerVisit(complaintId);
+
+  Future<List<Map<String, dynamic>>> paymentsForComplaint(String complaintId) =>
+      _api.customerPayments(complaintId);
 
   Future<Map<String, dynamic>> recordPayment({
     required String complaintId,
     required double amount,
     required String mode,
     String? referenceNo,
-  }) async {
-    final customer = await this.customer();
-    if (customer == null) throw Exception('Customer profile not found');
-    final existing = await client.from('payments').select('id,payment_status,status').eq('complaint_id', complaintId);
-    if (existing.any((p) => (p['payment_status'] ?? p['status'] ?? '').toString().toLowerCase() == 'pending')) {
-      throw Exception('A payment for this ticket is already pending admin verification.');
-    }
-    final payload = <String, dynamic>{
-      'customer_id': customer['id'],
-      'complaint_id': complaintId,
-      'amount': amount,
-      'mode': mode,
-      'reference_no': referenceNo,
-      'payment_date': DateTime.now().toUtc().toIso8601String().substring(0, 10),
-      'status': 'Pending',
-      'payment_status': 'Pending',
-      'source': 'customer_app',
-    };
-    final result = await client.from('payments').insert(payload).select().single();
-    return Map<String, dynamic>.from(result);
-  }
+  }) => _api.recordCustomerPayment(
+        complaintId,
+        amount: amount,
+        mode: mode,
+        referenceNo: referenceNo,
+      );
 
-  Future<Map<String, dynamic>?> serviceReport(String complaintId) async {
-    final rows = await client.from('service_reports').select().eq('complaint_id', complaintId).order('created_at', ascending: false).limit(1);
-    return rows.isEmpty ? null : Map<String, dynamic>.from(rows.first);
-  }
+  Future<Map<String, dynamic>?> serviceReport(String complaintId) =>
+      _api.customerServiceReport(complaintId);
 
-  Future<Map<String,dynamic>?> reviewForComplaint(String complaintId) async {
-    final customer = await this.customer();
-    if (customer == null) return null;
-    final row = await client.from('service_reviews').select().eq('complaint_id', complaintId).eq('customer_id', customer['id']).maybeSingle();
-    return row == null ? null : Map<String,dynamic>.from(row);
-  }
+  Future<Map<String, dynamic>?> reviewForComplaint(String complaintId) =>
+      _api.customerReview(complaintId);
 
-  Future<Map<String,dynamic>> saveReview({
+  Future<Map<String, dynamic>> saveReview({
     required String complaintId,
     required int rating,
     String? feedback,
-  }) async {
-    final customer = await this.customer();
-    if (customer == null) throw Exception('Customer profile not found');
-    final payload = <String,dynamic>{
-      'complaint_id': complaintId,
-      'customer_id': customer['id'],
-      'rating': rating,
-      'feedback': feedback?.trim().isEmpty == true ? null : feedback?.trim(),
-    };
-    final row = await client.from('service_reviews').upsert(payload, onConflict: 'complaint_id,customer_id').select().single();
-    return Map<String,dynamic>.from(row);
+  }) => _api.saveCustomerReview(complaintId, rating, feedback: feedback);
+
+  Future<Map<String, dynamic>?> amcRenewalRequest(String amcId) async {
+    final rows = await _api.customerAmcRenewals();
+    for (final row in rows) {
+      if (row['amc_contract_id']?.toString() == amcId) return row;
+    }
+    return null;
   }
 
-  Future<Map<String,dynamic>?> amcRenewalRequest(String amcId) async {
-    final customer = await this.customer(); if (customer == null) return null;
-    final row = await client.from('amc_renewal_requests').select().eq('amc_contract_id', amcId).eq('customer_id', customer['id']).maybeSingle();
-    return row == null ? null : Map<String,dynamic>.from(row);
-  }
+  Future<void> requestAmcRenewal(String amcId, {String? notes}) =>
+      _api.requestAmcRenewal(amcId, notes: notes);
 
-  Future<void> requestAmcRenewal(String amcId, {String? notes}) async {
-    final customer = await this.customer(); if (customer == null) throw Exception('Customer profile not found');
-    await client.from('amc_renewal_requests').upsert({
-      'amc_contract_id': amcId, 'customer_id': customer['id'],
-      'notes': notes?.trim().isEmpty == true ? null : notes?.trim(),
-      'status': 'pending'
-    }, onConflict: 'amc_contract_id,customer_id');
-  }
-
-  Future<List<Map<String,dynamic>>> amcContracts() async {
-    final customer = await this.customer();
-    if (customer == null) return [];
-    final rows = await client.from('amc_contracts').select().eq('customer_id', customer['profile_id'] ?? customer['id']).order('end_date', ascending: false);
-    return List<Map<String,dynamic>>.from(rows);
-  }
-
+  Future<List<Map<String, dynamic>>> amcContracts() => _api.customerAmc();
 }
