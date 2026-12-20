@@ -44,6 +44,7 @@ jobs:
           status=$(curl -sS -o /tmp/unique-market-auth.json -w '%{http_code}' https://unique-market-api.uniquemarket-amc.workers.dev/v1/auth/me)
           test "$status" = "401"
       - name: Copy legacy public service-report PDFs into private R2
+        continue-on-error: true
         run: |
           curl -sS -X POST https://unique-market-api.uniquemarket-amc.workers.dev/_internal/legacy-storage-copy -o /tmp/legacy-storage-migration.json
           cat /tmp/legacy-storage-migration.json
