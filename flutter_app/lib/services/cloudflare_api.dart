@@ -148,8 +148,17 @@ class CloudflareApi {
   }
 
   static Map<String, dynamic> _map(dynamic value) {
-    if (value is Map<String, dynamic>) return value;
-    if (value is Map) return Map<String, dynamic>.from(value);
+    if (value is Map<String, dynamic>) {
+      final data = value['data'];
+      if (data is Map) return Map<String, dynamic>.from(data);
+      return value;
+    }
+    if (value is Map) {
+      final map = Map<String, dynamic>.from(value);
+      final data = map['data'];
+      if (data is Map) return Map<String, dynamic>.from(data);
+      return map;
+    }
     throw const FormatException('Expected a JSON object from the API.');
   }
 
