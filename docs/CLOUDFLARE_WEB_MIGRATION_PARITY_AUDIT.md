@@ -78,3 +78,12 @@ These are route-presence findings only. They do not establish full behavioral pa
 - AMC reminders and complaint notifications are delivered once, with retry visibility.
 - Customer, Technician, Admin and Bank AMC critical paths pass automated and real-device tests.
 - Rollback path is documented and verified.
+
+
+## Deployed Worker versus source-branch drift
+
+A read-only Cloudflare inspection found the live `unique-market-api` deployment at 100% traffic on version `8af856ae-df73-4db9-a905-d80d7a93317e`, created 2026-12-20 12:53:07 UTC. Its D1 and R2 bindings point to the expected production resources.
+
+The downloaded deployed Worker source allocates ticket IDs as `UMWA-YYYYMMDD-######` using a random candidate. The current migration branch source instead uses an atomic D1 counter and the financial-year format `UM-YYZZ/NN`, protected by the ticket-number integrity migration. Therefore the latest branch source is not identical to the deployed Worker. Do not assume a GitHub source change is live, and do not deploy the branch blindly: first review the full version diff, validate the production D1 migration prerequisites, and run a controlled smoke test. Existing ticket IDs must remain unchanged.
+
+The deployed Worker settings currently show only the expected D1 `DB` and R2 `FILES` bindings. This read did not change Worker code, bindings, traffic percentages, D1 data, secrets, DNS, or deployment state.
