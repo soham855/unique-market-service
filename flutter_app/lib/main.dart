@@ -141,23 +141,37 @@ class SessionGate extends StatefulWidget {
 }
 class _SessionGateState extends State<SessionGate>{
   bool loading=true, allowed=false;
+  String? error;
   @override void initState(){super.initState();check();}
   Future<void> check()async{
-    final session=Supabase.instance.client.auth.currentSession;
-    if(session==null){if(mounted)setState(()=>loading=false);return;}
-    final prefs=await SharedPreferences.getInstance();
-    final remember=prefs.getBool('remember_me')??true;
-    final until=prefs.getInt('remember_until_ms');
-    if(!remember || (until!=null && DateTime.now().millisecondsSinceEpoch>until)){
-      await Supabase.instance.client.auth.signOut();
-      await prefs.remove('remember_until_ms');
-      if(mounted)setState(()=>loading=false);
-      return;
+    if(mounted)setState((){loading=true;error=null;});
+    final client=Supabase.instance.client;
+    final session=client.auth.currentSession;
+    if(session==null){if(mounted)setState((){loading=false;allowed=false;});return;}
+    try {
+      final prefs=await SharedPreferences.getInstance();
+      final remember=prefs.getBool('remember_me')??true;
+      final until=prefs.getInt('remember_until_ms');
+      if(!remember || (until!=null && DateTime.now().millisecondsSinceEpoch>until)){
+        await client.auth.signOut();
+        await prefs.remove('remember_until_ms');
+        if(mounted)setState((){loading=false;allowed=false;});
+        return;
+      }
+      final role=await AuthService(client).resolveRole(session.user.id);
+      if(role!='customer'){
+        await client.auth.signOut();
+        if(mounted)setState((){loading=false;allowed=false;error='This login is not registered as a Customer account.';});
+        return;
+      }
+      if(mounted)setState((){allowed=true;loading=false;});
+    } catch(e) {
+      if(mounted)setState((){loading=false;allowed=false;error='Could not verify your account. Check your internet connection and try again.';});
     }
-    if(mounted)setState((){allowed=true;loading=false;});
   }
   @override Widget build(BuildContext context){
     if(loading)return const Scaffold(body:Center(child:CircularProgressIndicator()));
+    if(error!=null)return Scaffold(body:Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[Text(error!,textAlign:TextAlign.center),const SizedBox(height:16),FilledButton(onPressed:check,child:const Text('TRY AGAIN'))]))));
     return allowed?const CustomerHomePage():const LoginPage();
   }
 }
@@ -175,7 +189,7 @@ class _LoginPageState extends State<LoginPage> {
 
   Future<void> send() async {
     final value = identifier.text.trim();
-    if (value.isEmpty || (value.contains('@') && !RegExp(r'^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$').hasMatch(value))) {
+    if (value.isEmpty || (value.contains('@') && !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(value))) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Enter a valid registered email or mobile number.')),
       );
