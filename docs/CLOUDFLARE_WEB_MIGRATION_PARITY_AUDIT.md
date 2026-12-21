@@ -87,3 +87,16 @@ A read-only Cloudflare inspection found the live `unique-market-api` deployment 
 The downloaded deployed Worker source allocates ticket IDs as `UMWA-YYYYMMDD-######` using a random candidate. The current migration branch source instead uses an atomic D1 counter and the financial-year format `UM-YYZZ/NN`, protected by the ticket-number integrity migration. Therefore the latest branch source is not identical to the deployed Worker. Do not assume a GitHub source change is live, and do not deploy the branch blindly: first review the full version diff, validate the production D1 migration prerequisites, and run a controlled smoke test. Existing ticket IDs must remain unchanged.
 
 The deployed Worker settings currently show only the expected D1 `DB` and R2 `FILES` bindings. This read did not change Worker code, bindings, traffic percentages, D1 data, secrets, DNS, or deployment state.
+
+
+## Production D1 ticket-counter verification (read-only, 2026-12-21)
+
+The production API D1 database was queried without writes:
+
+- 64 complaint rows exist; no duplicate `ticket_no` values were found in the grouped result.
+- 38 rows use the current financial-year pattern `UM-2627/NN`; the maximum existing sequence is 48.
+- `complaint_ticket_counter` exists with `id=1,next_number=49`. This is exactly the next unused sequence after the observed maximum, so the branch's atomic counter would allocate 49 on its next successful insert.
+- The table is present in production even though `schema_migrations` currently records only the initial public-schema/data import; the ticket-specific migration is not recorded there. Verify the unique index and immutable-ticket trigger directly before deployment.
+- Other historical ticket formats remain in the same table (`C/NO-*`, `UM-2026-*`, `UM-WA-*`, `UMWA-*`). Existing values must not be rewritten.
+
+This reduces one uncertainty: the counter row is seeded consistently with existing financial-year ticket numbers. It does not authorize a production deployment. The live Worker still uses random `UMWA-YYYYMMDD-######` generation, so the deployed-versus-branch behavior remains different. Next read-only gate is to verify the production unique index and immutability trigger, then review route behavior and auth before any rollout.
