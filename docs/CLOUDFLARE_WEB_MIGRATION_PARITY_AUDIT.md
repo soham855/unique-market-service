@@ -6,7 +6,7 @@ Status: audit only; no production cutover or live data changes.
 
 ## Executive status
 
-The Cloudflare Worker already has a partial authenticated API backed by D1 and R2. The React web portal is still materially coupled to Supabase Auth, PostgREST, Realtime, Storage, and Edge Functions. Replacing environment variables or changing DNS is not a complete migration.
+The Cloudflare Worker has a substantial but incomplete authenticated API backed by D1 and R2. The React web portal is still materially coupled to Supabase Auth, PostgREST, Realtime, Storage, and Edge Functions. Replacing environment variables or changing DNS is not a complete migration.
 
 ## Confirmed web dependencies
 
@@ -25,34 +25,39 @@ The Cloudflare Worker already has a partial authenticated API backed by D1 and R
 | Realtime | `src/lib/realtime.js`, complaint and notification components | Cloudflare-compatible event delivery or bounded polling; preserve authorization per user |
 | WhatsApp | `src/lib/whatsapp.js`, complaint flow | Replace Supabase Edge Function invocation with authenticated server-side Cloudflare workflow; do not expose provider credentials |
 
-## Existing Worker routes observed
+## Worker routes verified in source
 
-The current `cloudflare/worker.js` includes health, Firebase-token verification, customer profile/tickets/complaint create, technician profile/jobs/payments/completed-jobs/reports, admin complaints/technicians/customers/payments/summary/reports/AMC renewals, notifications list/read-all, device tokens, and R2 file access/upload.
+The source-level route audit found these routes in `cloudflare/worker.js`:
 
-This is partial parity only. Existing routes must be tested against the actual web component request/response contracts before wiring the portal to them.
+- Identity/profile: `GET /v1/auth/me`, `GET /v1/customer/profile`, `GET /v1/technician/profile`.
+- Customer: ticket list, complaint create/detail, visit lookup, complaint payments GET/POST, service report lookup, service review GET/POST, AMC contracts, AMC renewal list/request.
+- Technician: jobs list/status, payments list/submission, cash OTP request, completed jobs, reports list/detail/create/update, customer OTP verification, job completion.
+- Admin: complaint list/assignment, technician list, customer list, dashboard summary, payment list/status updates, complaint/payment/visit/technician reports, AMC renewal queue/status updates, legacy file manifest.
+- Shared: notifications list/read-one/read-all, device token register/remove, R2 file upload/download.
+- Internal: health and guarded legacy-storage-copy.
 
-## Known gaps to close before web cutover
+These are route-presence findings only. They do not establish full behavioral parity with the web UI, deployed Worker version, secrets, schema constraints, or end-to-end correctness.
 
-1. Web authentication/session bridge and account migration plan.
-2. Profile read/update and email-change verification.
-3. Complaint list filters, details, update, assignment, status history and admin/technician actions.
-4. Allow-listed admin CRUD for customers, technicians, settings, sites, AMC contracts and visits.
-5. Customer registration/admin account creation replacement.
-6. Payment settings, customer payment submission, cash OTP flow, and payment approval/reconciliation.
-7. Service report creation/update and PDF generation.
-8. Complaint attachment upload, metadata and customer/technician/admin authorization.
-9. Notification mark-one-read and realtime/polling behavior.
-10. Bank AMC reminders, completion notifications and email delivery parity.
-11. WhatsApp notification delivery and idempotency.
-12. D1 foreign-key/unique/check constraints, indexes, RLS-equivalent authorization and transactional behavior.
-13. Automated browser tests for Customer, Technician, Admin and Bank AMC workflows.
+## Specific web parity gaps
 
-## Storage and continuity blockers
+1. **Web identity:** Worker verifies Firebase ID tokens; current web login uses Supabase email/password and Supabase phone OTP. No web Firebase app configuration or identity bridge was confirmed. Existing web users cannot be switched safely without account linking and role validation.
+2. **Profiles:** Worker exposes customer/technician profile reads, but no verified web profile update or email-change flow was found.
+3. **Complaints:** Worker supports customer create/detail/list and technician status/admin assignment. Web modules also need their exact filters, editable fields, status history, access settings, search, and attachment metadata. Verify every component contract before switching.
+4. **Admin CRUD:** Worker has selected read/update routes, not a safe replacement for the generic `AdminModule.jsx` CRUD over its configured tables.
+5. **Registration:** `CustomerRegister.jsx` invokes Supabase Edge Function `admin-create-account`; a Cloudflare replacement and identity provisioning process are not confirmed.
+6. **Payments:** Worker includes customer complaint payments, technician submission, cash OTP, and admin status updates. The web UI additionally reads payment settings, challans, and ledger fields; route/schema compatibility and UPI verification need testing. Cash OTP currently depends on a configured `PAYMENT_OTP_SECRET` and customer in-app notification delivery.
+7. **Reports/files:** Worker supports R2 evidence upload/download and report lifecycle routes, but the web flow also writes report rows and generates PDFs. `complaint_attachments` metadata and its ownership policy need explicit API coverage.
+8. **Notifications/realtime:** Worker has list/read routes; web currently subscribes to Supabase Realtime. A polling or push/event strategy is still needed for browser updates.
+9. **Bank AMC:** Worker exposes customer AMC and renewal endpoints plus admin renewal queue, but the web Bank AMC module directly manages sites, contracts, visits, staff assignments, visit completion, and reminder markers. Full admin/technician visit CRUD and email/WhatsApp reminder parity are not confirmed.
+10. **WhatsApp:** web helper invokes Supabase Edge Function `send-whatsapp-notification`; Cloudflare replacement, retries, idempotency and delivery observability need verification.
+
+## Data protection and continuity blockers
 
 - The legacy storage manifest contains 19 files; previously observed copy count was 0 and the migration record failed on a Supabase Storage HTTP 402 response.
 - The API Worker previously had no `MIGRATION_SECRET` binding. Do not set an arbitrary value or repeatedly retry source reads while the Supabase project returns quota/payment errors.
 - WhatsApp OpenWA/Baileys session data must remain untouched. Meta Cloud API webhook and OpenWA session persistence are separate systems and must not be conflated.
 - Firebase Android app registration/package IDs remain a separate mobile release blocker; a successful debug build is not proof of three independently installable apps.
+- D1 table counts alone do not prove PostgreSQL constraints, RLS policies, triggers, transactional behavior, or default-value parity.
 
 ## Safe migration order
 
