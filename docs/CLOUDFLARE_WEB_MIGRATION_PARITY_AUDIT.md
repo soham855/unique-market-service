@@ -100,3 +100,8 @@ The production API D1 database was queried without writes:
 - Other historical ticket formats remain in the same table (`C/NO-*`, `UM-2026-*`, `UM-WA-*`, `UMWA-*`). Existing values must not be rewritten.
 
 This reduces one uncertainty: the counter row is seeded consistently with existing financial-year ticket numbers. It does not authorize a production deployment. The live Worker still uses random `UMWA-YYYYMMDD-######` generation, so the deployed-versus-branch behavior remains different. Next read-only gate is to verify the production unique index and immutability trigger, then review route behavior and auth before any rollout.
+
+
+### Ticket integrity constraints confirmed in production
+
+A second read-only D1 inspection confirms `complaints.ticket_no` is already covered by a UNIQUE constraint (SQLite auto-index, origin `u`), and the column is `NOT NULL`. A grouped duplicate scan returned no duplicate ticket numbers. No trigger on `complaints` currently enforces ticket-number immutability. The branch migration `0002_ticket_number_integrity.sql` adds a partial unique index and a before-update immutability trigger; because production already has a table-level unique constraint, review whether the additional partial index is redundant before applying it. The immutability trigger is a separate behavioral change and needs an explicit update-path audit first.
