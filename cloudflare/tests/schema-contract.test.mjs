@@ -50,7 +50,7 @@ test('OpenWA bridge uses the authenticated Cloudflare API instead of Supabase RE
   assert.match(bridge, /CLOUDFLARE_API_URL/);
   assert.match(bridge, /WHATSAPP_SERVICE_TOKEN/);
   assert.ok(bridge.includes("/_internal/whatsapp"));
-  assert.doesNotMatch(bridge, /SUPABASE_URL|SUPABASE_SERVICE_ROLE_KEY|supabase\\s*\\(/i);
+  assert.doesNotMatch(bridge, /SUPABASE_URL|SUPABASE_SERVICE_ROLE_KEY|supabase\s*\(/i);
 });
 
 const whatsappMigration = readFileSync(new URL('../migrations/0006_whatsapp_bridge_state.sql', import.meta.url), 'utf8');
