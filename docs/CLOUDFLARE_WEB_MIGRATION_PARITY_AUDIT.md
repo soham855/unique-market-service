@@ -281,3 +281,25 @@ The web payment components and migrations were inspected to resolve the persiste
 6. Add isolated tests for every source/mode/status transition, missing and invalid amount, repeated confirmation/rejection, OTP expired/replayed/attempt-limited/concurrent verification, and complaint rollback behavior. Run only against isolated test D1, never production.
 
 This section is a source-contract audit, not an implementation or production change. No Worker code, D1 rows/schema, Supabase data, secrets, DNS, or WhatsApp sessions were modified.
+
+
+## Cloudflare Worker payment/OTP implementation review (read-only, 2026-12-22)
+
+The current migration-branch Worker source was inspected beyond route presence:
+
+- Customer payment POST currently accepts a mode string without enforcing the web contract's exact `UPI` mode, writes `source='customer_app'` and `status='Pending'`; the web Postgres policy expects `mode='UPI'`, `source='customer'`, and `status='pending'`. This is a concrete schema/contract mismatch that needs an explicit compatibility mapping before portal cutover.
+- Technician payment POST writes canonical `status='pending'`, `payment_status='Pending OTP'` or `'Pending Verification'`, and `source='technician'`. It validates assignment and recorded_by ownership and sends in-app notifications to customer/admin profiles.
+- Cash OTP request creates/replaces an HMAC-SHA256 challenge with a five-minute expiry and sends the code in a customer in-app notification. It does **not** send the OTP through WhatsApp in this route. The web component's prior UX says the OTP is sent to the customer's registered WhatsApp number. Therefore the current Cloudflare Worker does not yet meet the WhatsApp OTP delivery contract.
+- Customer OTP verification checks ownership, expiry, used state and a five-attempt limit, compares HMAC values, atomically consumes the challenge with a conditional update, then confirms the pending payment and notifies admins. However challenge consumption and payment confirmation are separate D1 statements rather than one transaction/batch; failure between them can leave a consumed OTP with a still-pending payment. This needs a transactional implementation and concurrency tests.
+- The OTP request path relies on `PAYMENT_OTP_SECRET` (minimum 32 characters); deployment secret presence/value and challenge table migration status must be verified in the target environment before enabling cash collection.
+- Worker customer payment inserts currently use `customer_app` source and title-case `Pending`, while technician and admin paths use different casing and labels. All API reads, admin ledger filters/totals and reporting must use a single normalized state contract.
+
+### New blockers / acceptance tests
+
+1. Normalize customer payment request payload, source and status to the agreed contract; reject unsupported modes and require UTR for UPI.
+2. Preserve web challan linkage and balance rules, or provide a verified equivalent before switching CustomerPayment.
+3. Deliver cash OTP using the approved customer channel (WhatsApp if that remains the required contract), with in-app fallback only if explicitly designed and disclosed; never expose provider secrets client-side.
+4. Make OTP consume + payment confirm atomic using a D1 transaction/batch strategy with a conditional state transition; prove concurrent requests cannot double-confirm or strand consumed challenges.
+5. Verify production-equivalent secret and schema bindings without revealing secret values; do not write to production during tests.
+
+No code, D1 data/schema, Worker deployment, secrets, DNS, or WhatsApp session was modified by this review.
