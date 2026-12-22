@@ -27,6 +27,8 @@ const WA_API_SECRET = String(process.env.WA_API_SECRET || '')
 const KAPSO_WEBHOOK_SECRET = String(process.env.KAPSO_WEBHOOK_SECRET || '')
 const SUPABASE_URL = String(process.env.SUPABASE_URL || 'https://tfscvycomllamoubtlcf.supabase.co')
 const SUPABASE_SERVICE_ROLE_KEY = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '')
+const CLOUDFLARE_API_URL = String(process.env.CLOUDFLARE_API_URL || 'https://unique-market-api.uniquemarket-amc.workers.dev').replace(/\/$/, '')
+const WHATSAPP_SERVICE_TOKEN = String(process.env.WHATSAPP_SERVICE_TOKEN || '')
 const WA_GROUP_JID = String(process.env.WA_GROUP_JID || '').trim()
 const BANK_AMC_EMAIL_ENABLED = String(process.env.BANK_AMC_EMAIL_ENABLED || '').toLowerCase() === 'true'
 const BANK_AMC_EMAIL_VERIFIED = String(process.env.BANK_AMC_EMAIL_VERIFIED || '').toLowerCase() === 'true'
@@ -451,29 +453,55 @@ function clearComplaintSession(jid) {
 
 fs.mkdirSync(AUTH_DIR, { recursive: true })
 
+async function cloudflareBotRequest(action, extra = {}) {
+  if (!WHATSAPP_SERVICE_TOKEN || WHATSAPP_SERVICE_TOKEN.length < 32) {
+    throw new Error('Cloudflare WhatsApp service token is not configured')
+  }
+  const response = await fetch(CLOUDFLARE_API_URL + '/_internal/whatsapp', {
+    method: 'POST',
+    headers: {
+      'X-WhatsApp-Service-Token': WHATSAPP_SERVICE_TOKEN,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ action, holder_id: INSTANCE_ID, ttl_seconds: WHATSAPP_LEASE_TTL_SECONDS, ...extra })
+  })
+  const payload = await response.json().catch(() => ({}))
+  if (!response.ok || payload?.ok === false) {
+    throw new Error('Cloudflare WhatsApp API ' + response.status + ': ' + String(payload?.error || 'request failed'))
+  }
+  return payload
+}
+
 async function acquireWhatsAppLease() {
-  if (!SUPABASE_SERVICE_ROLE_KEY) return true
+  if (!SUPABASE_SERVICE_ROLE_KEY && !WHATSAPP_SERVICE_TOKEN) return true
   try {
-    const result = await supabase.rpc('acquire_whatsapp_bot_lease', {
-      p_holder_id: INSTANCE_ID,
-      p_ttl_seconds: WHATSAPP_LEASE_TTL_SECONDS    })
-    if (result.error) throw result.error
-    whatsappLeaseHeld = result.data === true
+    const useCloudflare = Boolean(WHATSAPP_SERVICE_TOKEN && WHATSAPP_SERVICE_TOKEN.length >= 32)
+    const result = useCloudflare
+      ? await cloudflareBotRequest('lease_acquire')
+      : await supabase.rpc('acquire_whatsapp_bot_lease', {
+          p_holder_id: INSTANCE_ID,
+          p_ttl_seconds: WHATSAPP_LEASE_TTL_SECONDS
+        })
+    if (!useCloudflare && result.error) throw result.error
+    whatsappLeaseHeld = useCloudflare ? result.acquired === true : result.data === true
     if (!whatsappLeaseHeld) {
       console.log('WhatsApp singleton lease is held by another instance; this instance will not connect.')
       return false
     }
-    console.log('WhatsApp singleton lease acquired:', INSTANCE_ID)
+    console.log('WhatsApp singleton lease acquired:', INSTANCE_ID, useCloudflare ? '(Cloudflare D1)' : '(Supabase)')
     clearInterval(whatsappLeaseRenewTimer)
     whatsappLeaseRenewTimer = setInterval(async () => {
       if (!whatsappLeaseHeld) return
       try {
-        const renewed = await supabase.rpc('renew_whatsapp_bot_lease', {
-          p_holder_id: INSTANCE_ID,
-          p_ttl_seconds: WHATSAPP_LEASE_TTL_SECONDS
-        })
-        if (renewed.error) throw renewed.error
-        if (renewed.data !== true) {
+        const renewed = useCloudflare
+          ? await cloudflareBotRequest('lease_renew')
+          : await supabase.rpc('renew_whatsapp_bot_lease', {
+              p_holder_id: INSTANCE_ID,
+              p_ttl_seconds: WHATSAPP_LEASE_TTL_SECONDS
+            })
+        if (!useCloudflare && renewed.error) throw renewed.error
+        const stillHeld = useCloudflare ? renewed.renewed === true : renewed.data === true
+        if (!stillHeld) {
           whatsappLeaseHeld = false
           clearInterval(whatsappLeaseRenewTimer)
           console.error('WhatsApp singleton lease lost; closing socket to prevent a second session.')
@@ -496,12 +524,18 @@ async function acquireWhatsAppLease() {
 async function releaseWhatsAppLease() {
   clearInterval(whatsappLeaseRenewTimer)
   whatsappLeaseRenewTimer = null
-  if (!whatsappLeaseHeld || !SUPABASE_SERVICE_ROLE_KEY) return
+  if (!whatsappLeaseHeld) return
   try {
-    await supabase.rpc('release_whatsapp_bot_lease', { p_holder_id: INSTANCE_ID })
-    console.log('WhatsApp singleton lease released')
+    if (WHATSAPP_SERVICE_TOKEN && WHATSAPP_SERVICE_TOKEN.length >= 32) {
+      await cloudflareBotRequest('lease_release')
+      console.log('WhatsApp singleton lease released (Cloudflare D1)')
+    } else if (SUPABASE_SERVICE_ROLE_KEY) {
+      await supabase.rpc('release_whatsapp_bot_lease', { p_holder_id: INSTANCE_ID })
+      console.log('WhatsApp singleton lease released (Supabase)')
+    }
   } catch (err) {
-    console.error('WhatsApp singleton lease release failed:', String(err?.message || err))  } finally {
+    console.error('WhatsApp singleton lease release failed:', String(err?.message || err))
+  } finally {
     whatsappLeaseHeld = false
   }
 }
