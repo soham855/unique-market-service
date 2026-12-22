@@ -233,3 +233,28 @@ Recommended remediation:
 4. Confirm parity with existing payment/report behavior before enforcing stricter validation, so legitimate historic records and workflows are not broken.
 
 Documentation-only finding. No Worker code, D1 schema/data, R2 objects, secrets, deployment, DNS, or WhatsApp session state was changed.
+
+
+## Live D1 payment-state and service-report baseline (2026-12-22)
+
+Read-only production D1 inspection was performed against the existing API database. No rows were changed.
+
+### Observed payment states
+The current 28 payment rows group into four observed combinations:
+- Technician Cash: `confirmed` 15; `pending otp` 10.
+- Technician UPI: `confirmed` 2; `pending verification` 1.
+
+No other payment state or source/mode combination appeared in this grouped result. This is a snapshot, not a guarantee that other legacy states cannot exist in future imports. The current admin route's accepted labels (Approved, Rejected, Paid, Completed) therefore do not directly match the existing normalized persisted states (confirmed, pending otp, pending verification); a transition fix must first define canonical normalization and preserve existing UI/API compatibility.
+
+### Service-report baseline
+- Production `service_reports` currently has zero rows.
+- Its `labour_amount` and `other_amount` columns are `REAL NOT NULL`; there is no existing report data to use as a historical compatibility sample.
+- The route still silently coerces invalid/negative technician amount inputs rather than rejecting them. Before setting a maximum, confirm the business-approved per-report ceiling and whether fractional rupees are valid.
+
+### Implementation constraints
+1. Preserve current payment UI status labels while mapping them to a canonical internal state model; do not assume Approved/Paid/Completed are equivalent without reviewing all UI callers and reports.
+2. Keep customer-verified technician Cash confirmation as a mandatory invariant.
+3. Define allowed transitions against the observed `pending otp`, `pending verification`, and `confirmed` states, plus explicit legacy/admin override handling.
+4. Add status-history storage and tests only after deciding how historical rows are backfilled and how failed/repeated transitions are presented to the web and Flutter clients.
+
+This was a read-only baseline check. No schema, payment rows, service reports, Worker code, secrets, deployment, DNS, or WhatsApp sessions were changed.
