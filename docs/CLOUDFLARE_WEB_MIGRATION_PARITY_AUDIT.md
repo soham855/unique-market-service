@@ -129,3 +129,10 @@ A read-only inspection of the production API D1 schema found:
 ### Safety status
 
 This review was read-only. No production D1 rows, schema, Worker code, secrets, bindings, traffic percentages, DNS, R2 objects, WhatsApp session files, or deployments were changed. These findings are audit evidence, not a claim that the branch or production is fixed.
+
+
+### Follow-up orphan and phone-uniqueness checks (read-only, 2026-12-22)
+
+A further production D1 read-only scan found zero duplicate profile phone groups after stripping common formatting characters and comparing the final ten digits. This reduces the observed collision concern for the current dataset, but the Worker lookup still does not fail closed on multiple matches and the database does not enforce a unique normalized phone key.
+
+The following orphan checks returned zero rows: complaints with a missing customer; complaints with a missing technician profile; payments with a missing complaint; service reports with a missing complaint; service reports with a missing technician profile; and service visits with a missing complaint. These clean current counts do not replace declarative foreign-key constraints or protect future writes.
