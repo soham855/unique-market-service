@@ -13,6 +13,8 @@ test('Baileys REST adapter is token-authenticated and uses allow-listed D1 table
   assert.match(worker, /const allowed=new Set\(\[/)
   assert.match(worker, /PRAGMA table_info/)
   assert.match(worker, /PATCH requires fields and filters/)
+  assert.match(worker, /create_quote_lead/)
+  assert.match(worker, /insertBody\\.id=uuid/)
   assert.match(worker, /Unsupported filter operator/)
   assert.match(bot, /action: 'rest'/)
   assert.match(bot, /CLOUDFLARE_API_URL \+ '\/_internal\/whatsapp'/)
@@ -21,6 +23,9 @@ test('Baileys REST adapter is token-authenticated and uses allow-listed D1 table
 test('Baileys uses Cloudflare for data access and keeps Supabase only as explicit fallback', () => {
   assert.match(bot, /WHATSAPP_SERVICE_TOKEN\.length >= 32/)
   assert.match(bot, /Cloudflare D1 REST/)
+  assert.match(bot, /cloudflareBotRequest\\('find_or_create_customer'\\)/)
+  assert.match(bot, /cloudflareBotRequest\\('create_complaint'\\)/)
+  assert.match(bot, /cloudflareBotRequest\\('create_quote_lead'\\)/)
   assert.match(bot, /SUPABASE_SERVICE_ROLE_KEY/)
   assert.match(envExample, /WHATSAPP_SERVICE_TOKEN=/)
 })
