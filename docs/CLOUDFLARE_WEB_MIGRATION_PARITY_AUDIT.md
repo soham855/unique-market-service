@@ -177,3 +177,24 @@ The full Worker route and Flutter service helper establish a more precise author
 Recommended fix (not deployed): for technician upload, require exactly the canonical three-segment key shape, require first segment = verified Firebase `claims.sub`, resolve second segment to a complaint assigned to `a.profile.id`, allow-list `kind`, and reject unexpected extension/content-type combinations. For report PATCH, resolve the report's complaint and require every evidence key to match the caller's UID and that complaint ID; reject arbitrary external URLs and legacy keys except through an explicit admin-only migration path. Admin uploads should be separately scoped and audited. Add negative tests for cross-technician upload, unassigned complaint ID, cross-report evidence reference, customer cross-tenant read, and admin workflow.
 
 No Worker source or production data was changed in this audit update.
+
+
+## Service-completion OTP and workflow authorization review (2026-12-22)
+
+A further source review found an additional control gap in `POST /v1/technician/reports/:id/verify-otp`:
+
+- The route correctly scopes the report lookup to `technician_id = a.profile.id`.
+- It compares the submitted value with the stored `customer_otp`, then sets `customer_otp_verified=1`.
+- Unlike cash-payment OTP, this service-completion OTP path has no expiry timestamp, attempt counter/lockout, one-time consume condition, or constant-time hash comparison. The code shown also stores the service OTP in plaintext and includes it in an in-app notification.
+- Repeated attempts can therefore be made indefinitely while the report exists, and the OTP remains available in the database/report record. This should be treated as a security and workflow-integrity issue before the route is exposed as production-ready.
+
+Recommended remediation: store a keyed hash, add created/expiry/attempts/used fields (or a dedicated challenge table), enforce a short expiry and bounded attempts, consume atomically, and keep the customer-facing notification as the only delivery channel. Preserve legacy reports with a controlled transition path; do not invalidate in-progress service visits during rollout. Add tests for correct/wrong/expired/reused OTP, lockout, concurrent verification, cross-technician report ID, and replay.
+
+Other route-level checks in this pass:
+- Technician job status PATCH scopes updates by both complaint ID and technician profile ID.
+- Technician report GET/POST and PATCH scope reports/jobs to the authenticated technician.
+- Technician payment OTP request scopes payment to `recorded_by` technician.
+- Customer complaint, visit, payment, report, and AMC renewal endpoints reviewed in this pass include customer ownership predicates in their principal record lookups.
+- These are source-level findings only; they are not a complete penetration test or a deployed runtime verification.
+
+No code, Worker deployment, D1 schema/data, R2 objects, secrets, DNS, or WhatsApp session state was changed.
