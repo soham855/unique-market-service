@@ -151,7 +151,7 @@ async function findOrCreateCustomer(phone, name, location) {
   return result.data || null
 }
 async function createComplaint(state, phone) {
-  const customer = await findOrCreateCustomer(phone, state.name, state.location)
+  await findOrCreateCustomer(phone, state.name, state.location)
   const result = await cloudflare('create_complaint', { phone, name: state.name, company_name: state.company_name, location: state.location, latitude: state.latitude, longitude: state.longitude, problem: state.problem, priority: state.priority })
   if (!result.data?.id) throw new Error('Complaint insert returned no id')
   return result.data
