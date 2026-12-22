@@ -136,3 +136,25 @@ This review was read-only. No production D1 rows, schema, Worker code, secrets, 
 A further production D1 read-only scan found zero duplicate profile phone groups after stripping common formatting characters and comparing the final ten digits. This reduces the observed collision concern for the current dataset, but the Worker lookup still does not fail closed on multiple matches and the database does not enforce a unique normalized phone key.
 
 The following orphan checks returned zero rows: complaints with a missing customer; complaints with a missing technician profile; payments with a missing complaint; service reports with a missing complaint; service reports with a missing technician profile; and service visits with a missing complaint. These clean current counts do not replace declarative foreign-key constraints or protect future writes.
+
+
+## File-key contract and payment guard follow-up (2026-12-22)
+
+### R2 file-key contract is not yet defined end-to-end
+
+A source review of `cloudflare/worker.js` and `flutter_app/lib/services/cloudflare_api.dart` confirms:
+
+- The Flutter client exposes generic `uploadFile(key, bytes, contentType)` and `downloadFile(key)`; it does not construct or validate a canonical object key.
+- Worker upload currently accepts any valid key from a technician or admin and stores `uploadedBy` metadata, but does not bind the key to the technician's profile, Firebase UID, assigned complaint, or report.
+- Worker download authorizes technicians only when the key begins with the Firebase token subject (`claims.sub + "/" `). This is a different identity namespace from the profile ID used for job assignment and `uploadedBy` metadata. No source evidence currently establishes that all client-generated keys use the Firebase UID prefix.
+- Customer download authorization checks only the three URL columns in `service_reports`; it does not consult attachment metadata or other object references.
+
+Therefore a prefix-only change would be unsafe until every caller and stored reference is inventoried. Define a canonical key schema (including owner type, owner ID, complaint/report ID, and random object ID), persist object metadata, and authorize uploads/downloads against the associated complaint/report ownership. Add tests for cross-technician overwrite, cross-customer read, admin access, malformed keys, and legacy object compatibility. Do not deploy the current route as a secure general-purpose attachment API.
+
+### Cash-payment OTP trigger coverage
+
+The proposed `0003_cash_payment_otp_guard.sql` trigger protects updates to `payments.status` for technician-originated cash payments. It does not cover updates that change only `payment_status`, nor direct insert paths that create a payment already in a terminal status. Current admin route updates both `status` and `payment_status` together and performs an application-level OTP check, but the trigger alone is not a complete invariant for every possible D1 write path. Before rollout, enumerate all payment write paths and decide whether the invariant must cover both status columns and inserts; test approved/paid/completed transitions, rejected-to-approved transitions, expired OTP, reused OTP, and non-technician cash/card/UPI payments. Do not apply this trigger to production yet.
+
+### Validation status
+
+This is a source-level review only. No R2 objects, D1 rows/schema, Worker deployment, bindings, secrets, DNS, or WhatsApp sessions were changed.
