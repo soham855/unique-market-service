@@ -93,9 +93,11 @@ app.post('/api/quote-submit', async (req, res) => {
 })
 
 
-const supabase = SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY
-  ? createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
-  : null
+const supabase = WHATSAPP_SERVICE_TOKEN.length >= 32
+  ? { cloudflare: true }
+  : (SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY
+      ? createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
+      : null)
 
 let sock = null
 let status = 'starting'
@@ -541,62 +543,15 @@ async function releaseWhatsAppLease() {
 }
 
 async function restoreAuthFromSupabase() {
-  if (!SUPABASE_SERVICE_ROLE_KEY) return false
-  try {
-    const rows = await supabaseRestRequest('/whatsapp_auth_sessions?select=file_name,data&order=file_name.asc')
-    if (!Array.isArray(rows) || !rows.length) return false
-    for (const row of rows) {
-      if (!row?.file_name || typeof row.data !== 'string') continue
-      const safeName = path.basename(row.file_name)
-      if (safeName !== row.file_name) continue
-      fs.writeFileSync(path.join(AUTH_DIR, safeName), Buffer.from(row.data, 'base64'))
-    }
-    console.log(`WhatsApp auth restored from Supabase: ${rows.length} file(s)`)
-    return true
-  } catch (err) {
-    console.error('WhatsApp auth restore failed:', String(err?.message || err))
-    return false
-  }
+  // Deliberately disabled: WhatsApp auth secrets must stay on the persistent local Docker volume.
+  return false
 }
 
 const syncedAuthFileHashes = new Map()
 
 async function syncAuthToSupabase() {
-  if (!SUPABASE_SERVICE_ROLE_KEY) return
-  if (authSyncInFlight) return authSyncInFlight
-  authSyncInFlight = (async () => {
-    const files = fs.readdirSync(AUTH_DIR, { withFileTypes: true })
-      .filter(entry => entry.isFile())
-      .map(entry => entry.name)
-    if (!files.length) throw new Error('WhatsApp auth directory is empty; refusing to overwrite persisted auth')
-    let synced = 0
-    for (const fileName of files) {
-      let data
-      try {
-        data = fs.readFileSync(path.join(AUTH_DIR, fileName)).toString('base64')
-      } catch (err) {
-        if (err?.code === 'ENOENT') {
-          console.warn('WhatsApp auth file changed during sync; will retry:', fileName)
-          continue
-        }
-        throw err
-      }
-      const contentHash = crypto.createHash('sha256').update(data).digest('hex')
-      if (syncedAuthFileHashes.get(fileName) === contentHash) continue
-      await supabaseRestRequest('/whatsapp_auth_sessions?on_conflict=file_name', {
-        method: 'POST',
-        headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-        body: JSON.stringify({ file_name: fileName, data, updated_at: new Date().toISOString() })
-      })
-      syncedAuthFileHashes.set(fileName, contentHash)
-      synced += 1
-    }
-    if (synced > 0) console.log(`WhatsApp auth synced to Supabase: ${synced}/${files.length} file(s)`)
-  })().catch(err => {
-    console.error('WhatsApp auth sync failed:', String(err?.message || err))
-    throw err
-  }).finally(() => { authSyncInFlight = null })
-  return authSyncInFlight
+  // Deliberately disabled: do not replicate Baileys credentials to remote databases.
+  return
 }
 
 function scheduleAuthSync() {
@@ -897,8 +852,31 @@ function describeSupabaseError(error) {
 }
 
 async function supabaseRestRequest(pathname, options = {}) {
-  if (!SUPABASE_SERVICE_ROLE_KEY) throw new Error('Supabase service role key is not configured')
-  const baseUrl = 'https://tfscvycomllamoubtlcf.supabase.co/rest/v1'
+  if (WHATSAPP_SERVICE_TOKEN.length >= 32) {
+    const response = await fetch(CLOUDFLARE_API_URL + '/_internal/whatsapp', {
+      method: 'POST',
+      headers: {
+        'X-WhatsApp-Service-Token': WHATSAPP_SERVICE_TOKEN,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        action: 'rest',
+        path: pathname,
+        method: options.method || 'GET',
+        prefer: options.headers?.Prefer || options.headers?.prefer || '',
+        body: options.body ? JSON.parse(options.body) : undefined
+      })
+    })
+    const raw = await response.text()
+    let payload = null
+    try { payload = raw ? JSON.parse(raw) : null } catch {}
+    if (!response.ok || payload?.ok === false) {
+      throw new Error('Cloudflare D1 REST ' + response.status + ': ' + String(payload?.error || raw.slice(0, 500)))
+    }
+    return payload
+  }
+  if (!SUPABASE_SERVICE_ROLE_KEY) throw new Error('Cloudflare WhatsApp token or Supabase fallback key is not configured')
+  const baseUrl = SUPABASE_URL.replace(/\/$/, '') + '/rest/v1'
   const response = await fetch(baseUrl + pathname, {
     ...options,
     headers: {
@@ -911,15 +889,12 @@ async function supabaseRestRequest(pathname, options = {}) {
   const raw = await response.text()
   let body = null
   try { body = raw ? JSON.parse(raw) : null } catch {}
-  if (!response.ok) {
-    const detail = body ? JSON.stringify(body) : raw.slice(0, 500)
-    throw new Error(`Supabase REST ${response.status}: ${detail}`)
-  }
+  if (!response.ok) throw new Error(`Supabase REST ${response.status}: ${body ? JSON.stringify(body) : raw.slice(0, 500)}`)
   return body
 }
 
 async function processNotificationEvents() {
-  if (!SUPABASE_SERVICE_ROLE_KEY || status !== 'connected' || !sock) return
+  if (!supabase || status !== 'connected' || !sock) return
   if (eventProcessingInFlight) return eventProcessingInFlight
   eventProcessingInFlight = (async () => {
   try {
@@ -1040,7 +1015,7 @@ function formatVisitReminderTime(value) {
 }
 
 async function processVisitReminders() {
-  if (!SUPABASE_SERVICE_ROLE_KEY || status !== 'connected' || !sock) return
+  if (!supabase || status !== 'connected' || !sock) return
   if (visitReminderProcessingInFlight) return visitReminderProcessingInFlight
 
   visitReminderProcessingInFlight = (async () => {
@@ -1178,7 +1153,7 @@ let businessReminderPollerStarted = false
 let businessReminderProcessingInFlight = null
 
 async function processBusinessReminders() {
-  if (!SUPABASE_SERVICE_ROLE_KEY || status !== 'connected' || !sock) return
+  if (!supabase || status !== 'connected' || !sock) return
   if (businessReminderProcessingInFlight) return businessReminderProcessingInFlight
 
   businessReminderProcessingInFlight = (async () => {
@@ -1316,7 +1291,7 @@ async function sendBankAmcEmail(to, subject, text) {
 async function processBankAmcReminders() {
   // Keep Bank AMC reminders paused unless explicitly enabled after permissions and delivery are verified.
   if (String(process.env.BANK_AMC_REMINDERS_ENABLED || 'false').toLowerCase() !== 'true') return
-  if(!SUPABASE_SERVICE_ROLE_KEY)return
+  if(!supabase)return
   if(bankAmcReminderProcessingInFlight)return bankAmcReminderProcessingInFlight
   bankAmcReminderProcessingInFlight=(async()=>{
     const windows=[
@@ -1760,7 +1735,7 @@ async function startWhatsApp() {
     setTimeout(() => startWhatsApp().catch(err => console.error('WhatsApp singleton retry failed:', err)), 10000)
     return
   }
-  await restoreAuthFromSupabase()
+  // Local WA_AUTH_DIR is authoritative; no remote auth restore.
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR)
   pairingReady = false
   pairingRequestInFlight = null
@@ -2172,7 +2147,6 @@ const active = complaintSessions.get(conversationKey); const quote = quoteSessio
     }
     if (connection === 'open') {
       status = 'connected'; lastQr = null; pairingCode = null; reconnecting = false
-      syncAuthToSupabase().catch(err => console.error('WhatsApp auth sync after open failed:', String(err?.message || err)))
       startEventPoller()
       startVisitReminderPoller()
       startBusinessReminderPoller()
