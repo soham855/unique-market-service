@@ -258,3 +258,26 @@ No other payment state or source/mode combination appeared in this grouped resul
 4. Add status-history storage and tests only after deciding how historical rows are backfilled and how failed/repeated transitions are presented to the web and Flutter clients.
 
 This was a read-only baseline check. No schema, payment rows, service reports, Worker code, secrets, deployment, DNS, or WhatsApp sessions were changed.
+
+
+## Payment workflow contract review (read-only source audit, 2026-12-22)
+
+The web payment components and migrations were inspected to resolve the persisted status semantics before defining a Cloudflare transition contract:
+
+- Technician payment entry creates UPI rows with `status='pending'`, `payment_status='Pending Verification'`, `mode='UPI'`, `source='technician'`; it creates Cash rows with `status='pending'`, `payment_status='Pending OTP'`, `mode='Cash'`, `source='technician'`, then invokes the `cash-payment-otp` Edge Function.
+- Customer UPI payment entry creates `status='pending'`, `payment_status='Pending Verification'`, `mode='UPI'`, `source='customer'` rows linked to a challan.
+- Admin Payment Ledger confirms by writing `status='confirmed'` and `payment_status='Confirmed'`, or rejects by writing `status='rejected'` and `payment_status='Rejected'`. It intentionally withholds direct confirmation for technician Cash rows and displays “Customer OTP required”.
+- Existing migration constraints define canonical `status` values as `pending | confirmed | rejected`, `mode` as `Cash | UPI`, and `source` as `customer | technician | admin`. A later migration adds a trigger to move a closed complaint back to resolved when its payment is rejected.
+- A legacy TechnicianModule UPI flow inserts a pending technician UPI payment but omits `payment_status`; it also closes the complaint immediately after UTR submission. That is a separate caller contract and must be preserved or deliberately normalized during migration.
+- The customer-facing payment history displays `payment_status || status`, while the admin ledger totals use `status`. These are not interchangeable fields. The deployed D1 baseline currently contains technician Cash `confirmed` (15) and `pending otp` (10), technician UPI `confirmed` (2) and `pending verification` (1); these labels do not directly match the web Postgres enum-like status contract.
+
+### Required Cloudflare payment state contract before cutover
+
+1. Keep a canonical machine state separate from display text: `pending`, `confirmed`, `rejected`; derive display labels from mode/source/OTP/verification metadata rather than using display strings as state.
+2. Map historical D1 values explicitly (including case/spacing variants) and retain the original value in an audit/legacy field until reconciliation is signed off. Do not bulk-rewrite production rows as part of this audit.
+3. Define allowed transitions: pending UPI -> confirmed or rejected by Admin; pending technician Cash -> confirmed only after a valid, unexpired, one-time customer OTP; rejected and confirmed are terminal absent a separately audited Admin correction workflow.
+4. Preserve source-specific ownership and complaint/challan links. Customer UPI rows must remain customer-owned; technician submissions must be tied to the submitting technician and an assigned complaint; Admin corrections must be attributable.
+5. Do not deploy the current `0003_cash_payment_otp_guard.sql` as-is. Its trigger checks only that `used_at` is non-null and <= `expires_at`; it does not require verification time to be in the future/current, does not bind the OTP challenge to the transition actor, and the migration needs review against the actual Worker OTP write path. The web Postgres trigger is not proof that the D1 Worker has equivalent enforcement.
+6. Add isolated tests for every source/mode/status transition, missing and invalid amount, repeated confirmation/rejection, OTP expired/replayed/attempt-limited/concurrent verification, and complaint rollback behavior. Run only against isolated test D1, never production.
+
+This section is a source-contract audit, not an implementation or production change. No Worker code, D1 rows/schema, Supabase data, secrets, DNS, or WhatsApp sessions were modified.
