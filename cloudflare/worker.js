@@ -140,6 +140,20 @@ async function run(req,env){
    await env.DB.prepare("UPDATE whatsapp_notification_events SET status=?,sent_at=?,error_message=? WHERE id=? AND status='pending'").bind(status,status==="sent"?now:null,status==="failed"?String(b.error_message||"").slice(0,500):null,id).run();
    return out({ok:true});
   }
+  if(action==="lease_acquire"||action==="lease_renew"||action==="lease_release"){
+   const holder=String(b.holder_id||"").slice(0,120),leaseName="baileys-primary",now=new Date(),nowIso=now.toISOString(),ttl=Math.max(30,Math.min(300,Number(b.ttl_seconds)||90)),expires=new Date(now.getTime()+ttl*1000).toISOString();
+   if(!holder||holder.length<8)return err("Valid WhatsApp lease holder id required");
+   if(action==="lease_acquire"){
+    const r=await env.DB.prepare("INSERT INTO whatsapp_bot_leases (lease_name,holder_id,expires_at,updated_at) VALUES (?,?,?,?) ON CONFLICT(lease_name) DO UPDATE SET holder_id=excluded.holder_id,expires_at=excluded.expires_at,updated_at=excluded.updated_at WHERE whatsapp_bot_leases.expires_at<=? OR whatsapp_bot_leases.holder_id=excluded.holder_id").bind(leaseName,holder,expires,nowIso,nowIso).run();
+    return out({ok:true,acquired:!!r.meta?.changes,expires_at:r.meta?.changes?expires:null});
+   }
+   if(action==="lease_renew"){
+    const r=await env.DB.prepare("UPDATE whatsapp_bot_leases SET expires_at=?,updated_at=? WHERE lease_name=? AND holder_id=? AND expires_at>?").bind(expires,nowIso,leaseName,holder,nowIso).run();
+    return out({ok:true,renewed:!!r.meta?.changes,expires_at:r.meta?.changes?expires:null});
+   }
+   const r=await env.DB.prepare("DELETE FROM whatsapp_bot_leases WHERE lease_name=? AND holder_id=?").bind(leaseName,holder).run();
+   return out({ok:true,released:!!r.meta?.changes});
+  }
   return err("Unsupported WhatsApp action",404);
  }
 
