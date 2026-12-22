@@ -105,3 +105,27 @@ This reduces one uncertainty: the counter row is seeded consistently with existi
 ### Ticket integrity constraints confirmed in production
 
 A second read-only D1 inspection confirms `complaints.ticket_no` is already covered by a UNIQUE constraint (SQLite auto-index, origin `u`), and the column is `NOT NULL`. A grouped duplicate scan returned no duplicate ticket numbers. No trigger on `complaints` currently enforces ticket-number immutability. The branch migration `0002_ticket_number_integrity.sql` adds a partial unique index and a before-update immutability trigger; because production already has a table-level unique constraint, review whether the additional partial index is redundant before applying it. The immutability trigger is a separate behavioral change and needs an explicit update-path audit first.
+
+
+## Production D1 integrity and Worker authorization review (read-only, 2026-12-22)
+
+### D1 relational integrity
+
+A read-only inspection of the production API D1 schema found:
+
+- The inspected operational tables (complaints, customers, payments, service_reports, service_visits, notifications, technicians, and cash_payment_otp_challenges) have no declared SQLite REFERENCES constraints.
+- No database triggers are currently present in the production API D1 database.
+- SQLite reports foreign-key enforcement enabled, but with no declared foreign-key relationships this does not provide referential-integrity protection for these tables.
+- The branch migration 0003_cash_payment_otp_guard.sql is not reflected in the production database: the required payments_require_cash_otp trigger is absent. The API admin payment route separately checks the OTP challenge before approval, but the database-level guard is not active. The trigger migration must be reviewed against current payment status transitions and existing records before application.
+- The branch migration 0002_ticket_number_integrity.sql is likewise not applied in production. Its extra unique index appears redundant with the existing complaints.ticket_no UNIQUE constraint; the immutability trigger remains an additional behavioral rule and should not be applied until all ticket update paths are checked.
+
+### Worker authorization findings
+
+1. **R2 upload key scope is insufficiently restricted (high priority).** POST /v1/files permits both technicians and admins to upload to any syntactically valid key. It checks for traversal markers and file type/size, but does not require technician keys to be under the authenticated technician's namespace or prove that the target belongs to an assigned job. A technician can therefore overwrite another user's object if its key is known or guessed. The corresponding GET path applies a technician prefix check, so upload and download authorization are inconsistent. Fix and test the key ownership policy before exposing this route to production clients.
+2. **Phone-to-profile resolution can be ambiguous.** Firebase identity is verified, then a profile is selected by matching the last ten digits of the token phone number using a suffix LIKE lookup with LIMIT 1. There is no deterministic ordering or uniqueness check in this lookup. Duplicate or overlapping phone values could resolve to an unintended profile/role. Normalize phone numbers and enforce a unique verified-phone mapping or fail closed when multiple profiles match.
+3. **Database integrity currently relies heavily on Worker code.** With no declared foreign keys or triggers, direct D1 writes and future routes can create orphaned complaint/payment/report relationships or bypass invariants. Add constraints only after a read-only orphan audit and migration plan; do not run broad schema changes against production as part of this audit.
+4. **Payment OTP enforcement is split across application and intended database layers.** The admin route checks OTP before confirming technician cash payments, but production has no database trigger enforcing the invariant. Verify every payment update path and then apply a tested guard migration with rollback planning.
+
+### Safety status
+
+This review was read-only. No production D1 rows, schema, Worker code, secrets, bindings, traffic percentages, DNS, R2 objects, WhatsApp session files, or deployments were changed. These findings are audit evidence, not a claim that the branch or production is fixed.
