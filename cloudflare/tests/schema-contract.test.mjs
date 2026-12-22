@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const worker = readFileSync(new URL('../worker.js', import.meta.url), 'utf8');
+const challengeMigration = readFileSync(new URL('../migrations/0004_cash_payment_otp_challenges.sql', import.meta.url), 'utf8');
+const guardMigration = readFileSync(new URL('../migrations/0005_cash_payment_otp_guard_v2.sql', import.meta.url), 'utf8');
+
+const canonicalTable = 'cash_payment_otp_challenges';
+
+test('Worker and migrations use the same production OTP challenge table', () => {
+  assert.match(challengeMigration, new RegExp('CREATE TABLE IF NOT EXISTS\\s+' + canonicalTable));
+  assert.match(guardMigration, new RegExp('FROM\\s+' + canonicalTable));
+  assert.match(worker, new RegExp('INSERT INTO\\s+' + canonicalTable));
+  assert.match(worker, new RegExp('UPDATE\\s+' + canonicalTable));
+  assert.doesNotMatch(worker, /cash_payment_otp_challenges_v2/);
+  assert.doesNotMatch(challengeMigration + guardMigration, /cash_payment_otp_challenges_v2/);
+});
+
+test('challenge schema and guard bind verification to amount and customer identity', () => {
+  for (const column of ['otp_hash', 'expires_at', 'attempts', 'used_at', 'requested_by', 'amount', 'verified_by', 'verified_at', 'locked_at']) {
+    assert.match(challengeMigration, new RegExp('\\b' + column + '\\b'));
+  }
+  for (const condition of ['used_at IS NOT NULL', 'used_at <= c.expires_at', 'verified_by IS NOT NULL', 'verified_at IS NOT NULL', 'c.amount = NEW.amount']) {
+    assert.ok(guardMigration.includes(condition), 'Missing OTP guard condition: ' + condition);
+  }
+});
+
+test('Admin payment route writes canonical machine states and protects terminal states', () => {
+  const start = worker.indexOf('if(ap&&m==="PATCH"&&a.role==="admin")');
+  assert.notEqual(start, -1, 'Admin payment PATCH route must exist');
+  const end = worker.indexOf('if(p==="/v1/admin/reports/complaints"', start);
+  assert.notEqual(end, -1, 'Admin payment PATCH route boundary must exist');
+  const route = worker.slice(start, end);
+  assert.match(route, /raw==="rejected"\?"rejected"/);
+  assert.match(route, /"confirmed","approved","paid","completed"/);
+  assert.match(route, /current!=="pending"/);
+  assert.match(route, /SET amount=\?,status=\?,payment_status=\?/);
+  assert.match(route, /pay\.mode==="Cash"&&pay\.source==="technician"&&target==="confirmed"/);
+});
