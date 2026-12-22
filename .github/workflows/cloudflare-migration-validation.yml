@@ -10,6 +10,8 @@ on:
       - 'cloudflare/**'
       - 'whatsapp-bot/**'
       - '.env.openwa.example'
+      - '.env.whatsapp.example'
+      - 'docker-compose.whatsapp.yml'
       - '.github/workflows/cloudflare-migration-validation.yml'
   workflow_dispatch:
 
