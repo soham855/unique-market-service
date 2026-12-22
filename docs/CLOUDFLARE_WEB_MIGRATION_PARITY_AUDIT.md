@@ -217,3 +217,19 @@ Implementation sequencing recommendation:
 5. Run tests and CI against a staging D1/R2 environment, then prepare a separate reviewed deployment. Do not apply this migration to production as part of an audit-only change.
 
 This follow-up is documentation-only. No Worker code, migration, CI workflow, Cloudflare resource, production data, DNS, secret, or WhatsApp session was modified.
+
+
+## Payment and service-completion input validation review (2026-12-22)
+
+A further review of the technician completion and admin payment routes identified two workflow-integrity gaps:
+
+- `POST /v1/technician/jobs/:id/complete` converts `labour_amount` and `other_amount` using `Number(value) || 0`, but does not reject negative amounts or enforce a documented monetary upper bound. The technician report PATCH route also accepts these amount fields without numeric/range validation. This can create invalid service-report financial values even though payment submission itself validates a positive amount.
+- `PATCH /v1/admin/payments/:id` allow-lists terminal labels (Approved, Rejected, Paid, Completed), but does not enforce a documented transition matrix from the current state. For example, a previously rejected item can be moved to a paid-like state by an admin request. Technician cash payments still require a verified OTP before paid-like transitions, and the D1 guard is intended to reinforce that condition; however, general status transition and audit-history rules remain underspecified.
+
+Recommended remediation:
+1. Validate monetary inputs as finite, non-negative values with an explicit currency precision and business-approved maximum; reject malformed strings rather than silently coercing them to zero.
+2. Define a payment state machine (including permitted admin override path), record actor, prior state, new state, timestamp and reason in an immutable status-history table.
+3. Add tests for negative, non-numeric, oversized and decimal values; all permitted/forbidden payment transitions; cash OTP gate bypass attempts; and idempotent repeated admin updates.
+4. Confirm parity with existing payment/report behavior before enforcing stricter validation, so legitimate historic records and workflows are not broken.
+
+Documentation-only finding. No Worker code, D1 schema/data, R2 objects, secrets, deployment, DNS, or WhatsApp session state was changed.
