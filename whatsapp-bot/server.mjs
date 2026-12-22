@@ -355,6 +355,10 @@ async function handleBroadcastControlMessage(controlJid, text, mediaInfo = null)
 async function findOrCreateWhatsAppCustomer(phone, name, location) {
   const mobile = String(phone || '').replace(/\D/g, '')
   if (!mobile || !supabase) return null
+  if (WHATSAPP_SERVICE_TOKEN.length >= 32) {
+    const result = await cloudflareBotRequest('find_or_create_customer', { phone: mobile, name, location })
+    return result.data || null
+  }
 
   const existing = await supabaseRestRequest('/customers?select=id,name,mobile,company_name,address&mobile=eq.' + encodeURIComponent(mobile) + '&limit=1')
   if (Array.isArray(existing) && existing[0]?.id) {
@@ -383,8 +387,21 @@ async function findOrCreateWhatsAppCustomer(phone, name, location) {
 }
 
 async function createWhatsAppComplaint(session, from) {
-  if (!supabase) throw new Error('Supabase event bridge is not configured')
+  if (!supabase) throw new Error('WhatsApp data bridge is not configured')
   const phone = String(from || '').replace(/\D/g, '')
+  if (WHATSAPP_SERVICE_TOKEN.length >= 32) {
+    const result = await cloudflareBotRequest('create_complaint', {
+      phone, name: session.name, location: session.location, company_name: session.company_name,
+      problem: session.problem, priority: session.priority || 'normal',
+      latitude: session.latitude ?? null, longitude: session.longitude ?? null
+    })
+    const data = result.data || {}
+    return {
+      complaint: { id: data.id, ticket_no: data.ticket_no, status: data.status },
+      customer: { id: data.customer_id, name: session.name, mobile: phone },
+      ticket: data.ticket_no
+    }
+  }
   const customer = await findOrCreateWhatsAppCustomer(phone, session.name, session.location)
   const payload = {
     customer_id: customer?.id || null,
@@ -414,8 +431,18 @@ async function createWhatsAppComplaint(session, from) {
 
 
 async function createWhatsAppQuoteLead(session, from) {
-  if (!supabase) throw new Error('Supabase event bridge is not configured')
+  if (!supabase) throw new Error('WhatsApp data bridge is not configured')
   const phone = String(from || '').replace(/\\D/g, '')
+  if (WHATSAPP_SERVICE_TOKEN.length >= 32) {
+    const result = await cloudflareBotRequest('create_quote_lead', {
+      phone, name: session.name, company_name: session.company_name, location: session.location,
+      dome_2mp_qty: session.dome_2mp_qty, bullet_2mp_qty: session.bullet_2mp_qty,
+      nvr_channel: session.nvr_channel, hdd: session.hdd, power_supply: session.power_supply,
+      cable_90m_bundles: session.cable_90m_bundles, router: session.router
+    })
+    if (!result.data?.id) throw new Error('Quote lead was not saved')
+    return result.data
+  }
   const totalCameras = Number(session.dome_2mp_qty || 0) + Number(session.bullet_2mp_qty || 0)
   const payload = {
     phone,
