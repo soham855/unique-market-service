@@ -154,6 +154,67 @@ async function run(req,env){
    const r=await env.DB.prepare("DELETE FROM whatsapp_bot_leases WHERE lease_name=? AND holder_id=?").bind(leaseName,holder).run();
    return out({ok:true,released:!!r.meta?.changes});
   }
+  if(action==="rest"){
+   const rawPath=String(b.path||"");
+   if(!rawPath.startsWith("/")||rawPath.length>400||rawPath.includes(".."))return err("Invalid REST path");
+   const url=new URL(rawPath,"https://internal.invalid"),table=url.pathname.slice(1);
+   const allowed=new Set(["whatsapp_broadcast_contacts","customers","complaints","whatsapp_quote_leads","whatsapp_notification_events","profiles","challans","payment_settings","amc","bank_amc_visits","amc_contracts","sites","products","whatsapp_sales_leads","sales_followups","sales_offers","sales_offer_deliveries","technician_kb_articles","technician_sos_alerts","notifications"]);
+   if(!allowed.has(table)||table.includes("/"))return err("Table is not allowed",403);
+   const method=String(b.method||"GET").toUpperCase();
+   if(!["GET","POST","PATCH"].includes(method))return err("REST method is not allowed",405);
+   const info=await env.DB.prepare("PRAGMA table_info("+JSON.stringify(table)+")").all(),cols=new Set((info.results||[]).map(x=>x.name));
+   if(!cols.size)return err("Table schema unavailable",404);
+   const ident=x=>{if(!/^[A-Za-z_][A-Za-z0-9_]*$/.test(x)||!cols.has(x))throw Error("Column is not allowed: "+x);return '"'+x+'"';};
+   const decode=v=>{if(v==="true")return 1;if(v==="false")return 0;return v;};
+   const where=[],bind=[];
+   for(const [key,value] of url.searchParams.entries()){
+    if(["select","order","limit","on_conflict"].includes(key))continue;
+    const col=ident(key),raw=String(value);
+    if(raw.startsWith("not.is.")){const v=raw.slice(7);if(v!=="null")throw Error("Unsupported filter");where.push(col+" IS NOT NULL");}
+    else if(raw.startsWith("is.")){const v=raw.slice(3);if(v==="null")where.push(col+" IS NULL");else if(v==="true"||v==="false"){where.push(col+" = ?");bind.push(decode(v));}else throw Error("Unsupported is filter");}
+    else if(raw.startsWith("in.(")&&raw.endsWith(")")){const vals=raw.slice(4,-1).split(",");if(!vals.length||vals.length>100)throw Error("Invalid IN filter");where.push(col+" IN ("+vals.map(()=>"?").join(",")+")");bind.push(...vals.map(decode));}
+    else {const dot=raw.indexOf(".");if(dot<1)throw Error("Invalid filter");const op=raw.slice(0,dot),v=decode(raw.slice(dot+1)),ops={eq:"=",neq:"<>",gt:">",gte:">=",lt:"<",lte:"<="};if(!ops[op])throw Error("Unsupported filter operator");where.push(col+" "+ops[op]+" ?");bind.push(v);}
+   }
+   const whereSql=where.length?" WHERE "+where.join(" AND "):"";
+   const pref=String(b.prefer||"");
+   if(method==="GET"){
+    let select=String(url.searchParams.get("select")||"*"),relation=null;
+    const rel=select.match(/,?([A-Za-z_][A-Za-z0-9_]*):([A-Za-z_][A-Za-z0-9_]*)\(([^)]*)\)/);
+    if(rel){if(table!=="amc_contracts"||rel[1]!=="sites"||rel[2]!=="sites")return err("Unsupported relation select");const fields=rel[3].split(",").map(x=>{if(!["site_name","address","contact_email"].includes(x))throw Error("Relation column is not allowed");return x;});relation=fields;select=select.replace(rel[0],"");}
+    const selected=select==="*"?"*":select.split(",").map(x=>ident(x.trim())).join(",");
+    let sql="SELECT "+selected+" FROM \""+table+"\""+whereSql;
+    const order=url.searchParams.get("order");if(order){const pieces=order.split(",").map(x=>{const [field,direction]=x.split(".");return ident(field)+" "+(direction==="desc"?"DESC":"ASC");});sql+=" ORDER BY "+pieces.join(",");}
+    const limit=Math.max(1,Math.min(5000,Number(url.searchParams.get("limit")||100)));sql+=" LIMIT "+limit;
+    const result=await env.DB.prepare(sql).bind(...bind).all();
+    const rows=result.results||[];
+    for(const row of rows){for(const k of ["tags"]){if(typeof row[k]==="string"&&row[k].startsWith("[")){try{row[k]=JSON.parse(row[k]);}catch{}}}}
+    if(relation&&rows.length){const ids=[...new Set(rows.map(x=>x.site_id).filter(Boolean))];if(ids.length){const sites=await env.DB.prepare("SELECT id,"+relation.map(x=>'"'+x+'"').join(",")+" FROM sites WHERE id IN ("+ids.map(()=>"?").join(",")+")").bind(...ids).all();const byId=new Map((sites.results||[]).map(x=>[x.id,x]));for(const row of rows)row.sites=byId.get(row.site_id)||null;}else for(const row of rows)row.sites=null;}
+    return out(rows);
+   }
+   if(method==="POST"){
+    const body=b.body;if(!body||typeof body!=="object"||Array.isArray(body))return err("Object body required");
+    const keys=Object.keys(body);if(!keys.length||keys.length>60)return err("Invalid insert fields");
+    const fields=keys.map(ident),values=keys.map(k=>Array.isArray(body[k])?JSON.stringify(body[k]):body[k]);
+    const conflict=String(url.searchParams.get("on_conflict")||"").split(",").filter(Boolean);
+    for(const x of conflict)ident(x);
+    const ignore=pref.includes("resolution=ignore-duplicates");
+    let sql="INSERT "+(ignore?"OR IGNORE ":"")+"INTO \""+table+"\" ("+fields.join(",")+") VALUES ("+keys.map(()=>"?").join(",")+")";
+    if(conflict.length&&!ignore){const updates=keys.filter(k=>!conflict.includes(k));if(updates.length)sql+=" ON CONFLICT ("+conflict.map(ident).join(",")+") DO UPDATE SET "+updates.map(k=>ident(k)+"=excluded."+ident(k)).join(",");else sql+=" ON CONFLICT ("+conflict.map(ident).join(",")+") DO NOTHING";}
+    else if(conflict.length&&ignore)sql+=" ON CONFLICT ("+conflict.map(ident).join(",")+") DO NOTHING";
+    const result=await env.DB.prepare(sql).bind(...values).run();
+    if(pref.includes("return=representation")){const key=conflict.length?conflict:keys.filter(k=>k==="id"||k==="phone"||k==="file_name");if(key.length){const filters=key.map(k=>'"'+k+'"=?').join(" AND "),vals=key.map(k=>values[keys.indexOf(k)]);const row=await env.DB.prepare("SELECT * FROM \""+table+"\" WHERE "+filters+" LIMIT 1").bind(...vals).first();return out(row?[row]:[]);}}
+    return out(null);
+   }
+   if(method==="PATCH"){
+    const body=b.body;if(!body||typeof body!=="object"||Array.isArray(body))return err("Object body required");
+    const keys=Object.keys(body);if(!keys.length||!where.length)return err("PATCH requires fields and filters");
+    const sets=keys.map(k=>ident(k)+"=?").join(",");
+    const values=keys.map(k=>Array.isArray(body[k])?JSON.stringify(body[k]):body[k]);
+    const result=await env.DB.prepare("UPDATE \""+table+"\" SET "+sets+whereSql).bind(...values,...bind).run();
+    if(pref.includes("return=representation")){const rows=await env.DB.prepare("SELECT * FROM \""+table+"\""+whereSql+" LIMIT 100").bind(...bind).all();return out(rows.results||[]);}
+    return out(null);
+   }
+  }
   return err("Unsupported WhatsApp action",404);
  }
 
