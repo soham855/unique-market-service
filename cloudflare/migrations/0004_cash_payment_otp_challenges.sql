@@ -1,6 +1,7 @@
--- D1 migration: durable, amount-bound challenges for technician cash payments.
--- Keep the amount on the challenge so a later payment edit invalidates the issued OTP.
-CREATE TABLE IF NOT EXISTS cash_payment_otp_challenges_v2 (
+-- D1 migration: ensure the canonical cash-payment OTP challenge table exists.
+-- Production already has this table; do not create a parallel *_v2 table.
+-- Existing deployments retain their rows. Fresh installs receive the full schema.
+CREATE TABLE IF NOT EXISTS cash_payment_otp_challenges (
   payment_id TEXT PRIMARY KEY NOT NULL,
   otp_hash TEXT NOT NULL,
   expires_at TEXT NOT NULL,
