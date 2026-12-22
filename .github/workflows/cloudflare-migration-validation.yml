@@ -21,6 +21,9 @@ jobs:
       - name: Validate Cloudflare Worker JavaScript syntax
         working-directory: .
         run: node --check cloudflare/worker.js
+      - name: Run Cloudflare Worker schema contract tests
+        working-directory: .
+        run: npm run test:cloudflare
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.35.2'
