@@ -145,7 +145,7 @@ The following orphan checks returned zero rows: complaints with a missing custom
 A source review of `cloudflare/worker.js` and `flutter_app/lib/services/cloudflare_api.dart` confirms:
 
 - The Flutter client exposes generic `uploadFile(key, bytes, contentType)` and `downloadFile(key)`; it does not construct or validate a canonical object key.
-- Worker upload currently accepts any valid key from a technician or admin and stores `uploadedBy` metadata, but does not bind the key to the technician's profile, Firebase UID, assigned complaint, or report.
+- Worker upload currently accepts any valid key from a technician or admin and stores `uploadedBy` metadata, but does not enforce that a technician's key begins with their Firebase UID, nor verify that the complaint ID in the key belongs to that technician or that the report is linked to that complaint. A technician can therefore submit another user's UID/complaint key and overwrite an object if its key is known or guessed.
 - Worker download authorizes technicians only when the key begins with the Firebase token subject (`claims.sub + "/" `). This is a different identity namespace from the profile ID used for job assignment and `uploadedBy` metadata. No source evidence currently establishes that all client-generated keys use the Firebase UID prefix.
 - Customer download authorization checks only the three URL columns in `service_reports`; it does not consult attachment metadata or other object references.
 
@@ -158,3 +158,8 @@ The proposed `0003_cash_payment_otp_guard.sql` trigger protects updates to `paym
 ### Validation status
 
 This is a source-level review only. No R2 objects, D1 rows/schema, Worker deployment, bindings, secrets, DNS, or WhatsApp sessions were changed.
+
+
+### Correction from full Flutter service inspection
+
+The technician upload helper was subsequently inspected directly. It does generate Firebase-UID-prefixed keys, so the existing technician download prefix check is compatible with the current helper's key format. The remaining high-priority issue is that POST does not enforce that prefix or verify assignment/report ownership; this enables cross-namespace overwrite attempts. The earlier statement that client-generated key format was not established is superseded by this confirmed helper implementation. The helper is the only inspected Cloudflare upload caller found in the Customer/Technician/Admin service layer; it is not proof that no other web or legacy client creates objects.
