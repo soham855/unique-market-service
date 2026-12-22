@@ -42,13 +42,13 @@ test('Admin payment route writes canonical machine states and protects terminal 
 const bridge = readFileSync(new URL('../../whatsapp-bot/openwa-bridge.mjs', import.meta.url), 'utf8');
 
 test('OpenWA bridge uses the authenticated Cloudflare API instead of Supabase REST', () => {
-  assert.match(worker, /p==="\\/_internal\\/whatsapp"&&m==="POST"/);
+  assert.ok(worker.includes('if(p==="/_internal/whatsapp"&&m==="POST"){));
   assert.match(worker, /WHATSAPP_SERVICE_TOKEN/);
   for (const action of ['mark_processed', 'get_conversation', 'save_conversation', 'clear_conversation', 'find_or_create_customer', 'create_complaint', 'list_pending_events', 'update_event']) {
     assert.ok(worker.includes('action==="' + action + '"'), 'Missing internal WhatsApp action: ' + action);
   }
   assert.match(bridge, /CLOUDFLARE_API_URL/);
   assert.match(bridge, /WHATSAPP_SERVICE_TOKEN/);
-  assert.match(bridge, /_internal\\/whatsapp/);
-  assert.doesNotMatch(bridge, /SUPABASE_URL|SUPABASE_SERVICE_ROLE_KEY|supabase\\(/i);
+  assert.ok(bridge.includes("/_internal/whatsapp"));
+  assert.doesNotMatch(bridge, /SUPABASE_URL|SUPABASE_SERVICE_ROLE_KEY|supabase\\s*\\(/i);
 });
