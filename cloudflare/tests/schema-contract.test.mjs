@@ -52,3 +52,12 @@ test('OpenWA bridge uses the authenticated Cloudflare API instead of Supabase RE
   assert.ok(bridge.includes("/_internal/whatsapp"));
   assert.doesNotMatch(bridge, /SUPABASE_URL|SUPABASE_SERVICE_ROLE_KEY|supabase\\s*\\(/i);
 });
+
+const whatsappMigration = readFileSync(new URL('../migrations/0006_whatsapp_bridge_state.sql', import.meta.url), 'utf8');
+
+test('WhatsApp bridge state tables are provisioned idempotently', () => {
+  assert.match(whatsappMigration, /CREATE TABLE IF NOT EXISTS whatsapp_conversation_sessions/);
+  assert.match(whatsappMigration, /CREATE TABLE IF NOT EXISTS whatsapp_openwa_processed_events/);
+  assert.match(whatsappMigration, /PRIMARY KEY NOT NULL/);
+  assert.match(whatsappMigration, /idx_whatsapp_openwa_processed_events_created_at/);
+});
