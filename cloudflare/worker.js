@@ -85,7 +85,7 @@ async function run(req,env){
   let diff=0;for(let i=0;i<expected.length;i++)diff|=expected.charCodeAt(i)^provided.charCodeAt(i);
   if(diff!==0)return err("Unauthorized",401);
   const b=await req.json().catch(()=>null);if(!b||typeof b!=="object")return err("Invalid request body");
-  const action=String(b.action||""),phone=String(b.phone||"").replace(/\\D/g,"");
+  const action=String(b.action||""),phone=String(b.phone||"").replace(/\D/g,"");
   if(action==="mark_processed"){
    const key=String(b.idempotency_key||"").slice(0,240);if(!key)return err("Idempotency key required");
    const r=await env.DB.prepare("INSERT OR IGNORE INTO whatsapp_openwa_processed_events (idempotency_key,message_id) VALUES (?,?)").bind(key,String(b.message_id||"").slice(0,240)||null).run();
