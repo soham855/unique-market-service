@@ -61,3 +61,11 @@ test('WhatsApp bridge state tables are provisioned idempotently', () => {
   assert.match(whatsappMigration, /PRIMARY KEY NOT NULL/);
   assert.match(whatsappMigration, /idx_whatsapp_openwa_processed_events_created_at/);
 });
+
+const openwaCompose = readFileSync(new URL('../../docker-compose.openwa.yml', import.meta.url), 'utf8');
+
+test('OpenWA Docker Compose no longer injects Supabase service-role credentials', () => {
+  assert.match(openwaCompose, /CLOUDFLARE_API_URL/);
+  assert.match(openwaCompose, /WHATSAPP_SERVICE_TOKEN/);
+  assert.doesNotMatch(openwaCompose, /SUPABASE_URL|SUPABASE_SERVICE_ROLE_KEY/);
+});
