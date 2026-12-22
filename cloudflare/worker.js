@@ -128,6 +128,14 @@ async function run(req,env){
    if(c.profile_id)await env.DB.prepare("INSERT INTO notifications (id,user_id,complaint_id,title,message,type,created_at) VALUES (?,?,?,?,?,?,?)").bind(uuid(),c.profile_id,id,"Complaint Registered","Your ticket "+tn+" has been registered successfully.","complaint_update",now).run();
    return out({ok:true,data:{id,ticket_no:tn,status:"New",customer_id:c.id}},201);
   }
+  if(action==="create_quote_lead"){
+   if(!phone||phone.length<10)return err("Valid phone required");
+   const dome=Math.max(0,Math.min(500,Number(b.dome_2mp_qty)||0)),bullet=Math.max(0,Math.min(500,Number(b.bullet_2mp_qty)||0)),total=dome+bullet;
+   if(total<1)return err("At least one camera is required");
+   const id=uuid(),now=new Date().toISOString();
+   await env.DB.prepare("INSERT INTO whatsapp_quote_leads (id,phone,customer_name,company_name,location,dome_2mp_qty,bullet_2mp_qty,nvr_channel,hdd,power_supply,cable_90m_bundles,router,total_cameras,connector_qty,installation_camera_qty,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,phone,String(b.name||"").slice(0,160)||null,String(b.company_name||"").slice(0,200)||null,String(b.location||"").slice(0,1000)||null,dome,bullet,String(b.nvr_channel||"").slice(0,40)||null,String(b.hdd||"").slice(0,40)||null,String(b.power_supply||"").slice(0,40)||null,Math.max(0,Math.min(500,Number(b.cable_90m_bundles)||0)),String(b.router||"").slice(0,80)||null,total,total*3,total,"new",now,now).run();
+   return out({ok:true,data:{id}},201);
+  }
   if(action==="list_pending_events"){
    const cutoff=String(b.cutoff||"");if(!cutoff)return err("Cutoff timestamp required");
    const r=await env.DB.prepare("SELECT id,complaint_id,phone,customer_phone,event_type,message,status,created_at FROM whatsapp_notification_events WHERE status='pending' AND created_at>=? ORDER BY created_at ASC LIMIT 20").bind(cutoff).all();
@@ -193,8 +201,8 @@ async function run(req,env){
    }
    if(method==="POST"){
     const body=b.body;if(!body||typeof body!=="object"||Array.isArray(body))return err("Object body required");
-    const keys=Object.keys(body);if(!keys.length||keys.length>60)return err("Invalid insert fields");
-    const fields=keys.map(ident),values=keys.map(k=>Array.isArray(body[k])?JSON.stringify(body[k]):body[k]);
+    const insertBody={...body};if(cols.has("id")&&!insertBody.id&&["whatsapp_broadcast_contacts","whatsapp_sales_leads","technician_sos_alerts"].includes(table))insertBody.id=uuid();const keys=Object.keys(insertBody);if(!keys.length||keys.length>60)return err("Invalid insert fields");
+    const fields=keys.map(ident),values=keys.map(k=>Array.isArray(insertBody[k])?JSON.stringify(insertBody[k]):insertBody[k]);
     const conflict=String(url.searchParams.get("on_conflict")||"").split(",").filter(Boolean);
     for(const x of conflict)ident(x);
     const ignore=pref.includes("resolution=ignore-duplicates");
