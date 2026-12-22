@@ -14,6 +14,8 @@ services:
       NODE_ENV: production
       PORT: 10000
       WA_AUTH_DIR: /app/whatsapp-bot/auth_info
+      CLOUDFLARE_API_URL: ${CLOUDFLARE_API_URL:-https://unique-market-api.uniquemarket-amc.workers.dev}
+      WHATSAPP_SERVICE_TOKEN: ${WHATSAPP_SERVICE_TOKEN:-}
     volumes:
       - unique-market-wa-auth:/app/whatsapp-bot/auth_info
     healthcheck:
