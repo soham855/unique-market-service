@@ -163,3 +163,17 @@ This is a source-level review only. No R2 objects, D1 rows/schema, Worker deploy
 ### Correction from full Flutter service inspection
 
 The technician upload helper was subsequently inspected directly. It does generate Firebase-UID-prefixed keys, so the existing technician download prefix check is compatible with the current helper's key format. The remaining high-priority issue is that POST does not enforce that prefix or verify assignment/report ownership; this enables cross-namespace overwrite attempts. The earlier statement that client-generated key format was not established is superseded by this confirmed helper implementation. The helper is the only inspected Cloudflare upload caller found in the Customer/Technician/Admin service layer; it is not proof that no other web or legacy client creates objects.
+
+
+## Detailed technician file authorization review (2026-12-22)
+
+The full Worker route and Flutter service helper establish a more precise authorization gap:
+
+1. `TechnicianService.uploadServiceFile` constructs `{Firebase UID}/{complaint ID}/{kind}_{timestamp}.{jpg|png}`.
+2. Worker `POST /v1/files` checks only role, generic key safety, content type and 10 MB size. It does not require the UID prefix, parse the complaint ID, or check `complaints.technician_id = a.profile.id`. The `uploadedBy` custom metadata records the profile ID but is not an authorization control.
+3. Worker `GET /v1/files` does require the Firebase UID prefix for technicians. Current technician-generated keys satisfy that format.
+4. Worker `PATCH /v1/technician/reports/:id` checks report ownership, but accepts arbitrary values for `before_photo_url`, `after_photo_url`, and `customer_signature`; it does not verify that the referenced key belongs to the report's complaint and current technician. This permits a technician to attach another key they know to a report they own. Customer read access is then granted when the key is referenced by their report, so reference validation is important.
+
+Recommended fix (not deployed): for technician upload, require exactly the canonical three-segment key shape, require first segment = verified Firebase `claims.sub`, resolve second segment to a complaint assigned to `a.profile.id`, allow-list `kind`, and reject unexpected extension/content-type combinations. For report PATCH, resolve the report's complaint and require every evidence key to match the caller's UID and that complaint ID; reject arbitrary external URLs and legacy keys except through an explicit admin-only migration path. Admin uploads should be separately scoped and audited. Add negative tests for cross-technician upload, unassigned complaint ID, cross-report evidence reference, customer cross-tenant read, and admin workflow.
+
+No Worker source or production data was changed in this audit update.
