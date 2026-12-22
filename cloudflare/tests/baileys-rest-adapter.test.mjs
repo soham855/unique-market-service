@@ -25,7 +25,7 @@ test('Baileys uses Cloudflare for data access and keeps Supabase only as explici
   assert.match(bot, /Cloudflare D1 REST/)
   assert.match(bot, /cloudflareBotRequest\('find_or_create_customer'/)
   assert.match(bot, /cloudflareBotRequest\('create_complaint'/)
-  assert.match(worker, /create_quote_lead/)
+  assert.match(bot, /cloudflareBotRequest\('create_quote_lead'/)
   assert.match(bot, /SUPABASE_SERVICE_ROLE_KEY/)
   assert.match(envExample, /WHATSAPP_SERVICE_TOKEN=/)
 })
