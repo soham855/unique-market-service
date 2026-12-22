@@ -303,3 +303,24 @@ The current migration-branch Worker source was inspected beyond route presence:
 5. Verify production-equivalent secret and schema bindings without revealing secret values; do not write to production during tests.
 
 No code, D1 data/schema, Worker deployment, secrets, DNS, or WhatsApp session was modified by this review.
+
+
+## Service-completion OTP security review (2026-12-22)
+
+The Cloudflare Worker service-report OTP path is not ready for production parity:
+
+- Technician service start currently stores the six-digit `customer_otp` directly in `service_reports` and includes the plaintext code in an in-app notification. The technician verification endpoint reads and compares that plaintext value.
+- The verification path has no expiry timestamp, attempt counter/lockout, one-time-use condition, or atomic consume operation. Repeated guesses and replay remain possible while the report exists.
+- Starting service again for an existing report updates visit/diagnosis metadata but does not rotate the OTP; the earlier code remains valid until the report is otherwise changed.
+- The API response normalizer removes `customer_otp`, but that does not protect the database value or the notification content.
+- Read-only production D1 inspection confirms `service_reports` currently has the plaintext `customer_otp` column and no dedicated hash, expiry, attempts, or consumed-at fields. The production table currently has zero rows, reducing legacy-row migration complexity but not removing the security requirement.
+
+### Required remediation before production enablement
+
+1. Add a migration for a keyed OTP hash, expiry, attempt counter and consumed timestamp; retain a controlled compatibility path for any legacy plaintext rows.
+2. Require a dedicated server-side secret and fail closed if it is absent; never expose the secret or OTP hash to clients.
+3. Issue/rotate a fresh OTP for each service-start challenge and deliver it through the approved customer channel. Define an explicit fallback if WhatsApp delivery is unavailable.
+4. Verify with a conditional, atomic one-time consume that checks technician/report ownership, expiry and attempt limit; make concurrent verification attempts mutually exclusive.
+5. Add isolated Worker/D1 tests for valid, wrong, expired, locked, replayed and concurrent OTP attempts, plus cross-technician access and response/notification leakage checks.
+
+Do not deploy this service-OTP path or cut over the service-report workflow until the migration, secret, delivery channel and isolated tests are in place. This review made no production data/schema, Worker, secret, DNS or WhatsApp-session changes.
