@@ -7,6 +7,8 @@ on:
     paths:
       - 'flutter_app/**'
       - 'cloudflare/**'
+      - 'whatsapp-bot/**'
+      - '.env.openwa.example'
       - '.github/workflows/cloudflare-migration-validation.yml'
   workflow_dispatch:
 
@@ -21,6 +23,9 @@ jobs:
       - name: Validate Cloudflare Worker JavaScript syntax
         working-directory: .
         run: node --check cloudflare/worker.js
+      - name: Validate OpenWA bridge JavaScript syntax
+        working-directory: .
+        run: node --check whatsapp-bot/openwa-bridge.mjs
       - name: Run Cloudflare Worker schema contract tests
         working-directory: .
         run: npm run test:cloudflare
