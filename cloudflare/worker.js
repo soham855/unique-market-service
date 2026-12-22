@@ -78,6 +78,71 @@ async function run(req,env){
   }catch(e){await env.DB.prepare("UPDATE legacy_storage_migrations SET completed_at=? WHERE migration_key='service-reports-public-pdf'").bind("error: "+String(e.message||e).slice(0,180)).run();return err("Legacy storage copy failed: "+String(e.message||e).slice(0,180),500);}
  }
 
+ if(p==="/_internal/whatsapp"&&m==="POST"){
+  const expected=String(env.WHATSAPP_SERVICE_TOKEN||""),provided=String(req.headers.get("X-WhatsApp-Service-Token")||"");
+  if(!expected||expected.length<32)return err("WhatsApp service integration is not configured",503);
+  if(provided.length!==expected.length)return err("Unauthorized",401);
+  let diff=0;for(let i=0;i<expected.length;i++)diff|=expected.charCodeAt(i)^provided.charCodeAt(i);
+  if(diff!==0)return err("Unauthorized",401);
+  const b=await req.json().catch(()=>null);if(!b||typeof b!=="object")return err("Invalid request body");
+  const action=String(b.action||""),phone=String(b.phone||"").replace(/\\D/g,"");
+  if(action==="mark_processed"){
+   const key=String(b.idempotency_key||"").slice(0,240);if(!key)return err("Idempotency key required");
+   const r=await env.DB.prepare("INSERT OR IGNORE INTO whatsapp_openwa_processed_events (idempotency_key,message_id) VALUES (?,?)").bind(key,String(b.message_id||"").slice(0,240)||null).run();
+   return out({ok:true,processed:!!r.meta?.changes});
+  }
+  if(action==="get_conversation"){
+   const r=await env.DB.prepare("SELECT phone,step,state,updated_at FROM whatsapp_conversation_sessions WHERE phone=? LIMIT 1").bind(phone).first();
+   let state={};try{state=r?.state?JSON.parse(r.state):{};}catch{}
+   return out({ok:true,data:r?{...r,state}:null});
+  }
+  if(action==="save_conversation"){
+   if(!phone||phone.length<10)return err("Valid phone required");
+   const step=String(b.step||"menu").slice(0,80),state=JSON.stringify(b.state||{}),now=new Date().toISOString();
+   await env.DB.prepare("INSERT INTO whatsapp_conversation_sessions (phone,step,state,updated_at) VALUES (?,?,?,?) ON CONFLICT(phone) DO UPDATE SET step=excluded.step,state=excluded.state,updated_at=excluded.updated_at").bind(phone,step,state,now).run();
+   return out({ok:true});
+  }
+  if(action==="clear_conversation"){
+   if(!phone)return err("Phone required");
+   await env.DB.prepare("DELETE FROM whatsapp_conversation_sessions WHERE phone=?").bind(phone).run();return out({ok:true});
+  }
+  if(action==="find_or_create_customer"){
+   if(!phone||phone.length<10)return err("Valid phone required");
+   const name=String(b.name||"WhatsApp Customer").slice(0,160),location=String(b.location||"").slice(0,1000),company=String(b.company_name||"").slice(0,200);
+   let c=await env.DB.prepare("SELECT id,name,mobile,company_name,address FROM customers WHERE mobile=? LIMIT 1").bind(phone).first();
+   if(c){const nextName=c.name||name,nextAddress=location||c.address||null,nextCompany=company||c.company_name||null;await env.DB.prepare("UPDATE customers SET name=?,address=?,company_name=? WHERE id=?").bind(nextName,nextAddress,nextCompany,c.id).run();return out({ok:true,data:{...c,name:nextName,address:nextAddress,company_name:nextCompany}});}
+   const id=uuid(),code="WA-"+day()+"-"+crypto.randomUUID().slice(0,8).toUpperCase();
+   await env.DB.prepare("INSERT INTO customers (id,name,mobile,company_name,address,created_at,customer_code,user_id,profile_id,email) VALUES (?,?,?,?,?,?,?,?,?,?)").bind(id,name,phone,company||null,location||null,new Date().toISOString(),code,null,null,null).run();
+   return out({ok:true,data:{id,name,mobile:phone,company_name:company||null,address:location||null}},201);
+  }
+  if(action==="create_complaint"){
+   if(!phone||phone.length<10)return err("Valid phone required");
+   const name=String(b.name||"WhatsApp Customer").slice(0,160),location=String(b.location||"").slice(0,1000),company=String(b.company_name||"").slice(0,200),problem=String(b.problem||"").trim();
+   if(!problem||!location)return err("Problem and service location are required");
+   let c=await env.DB.prepare("SELECT id,profile_id,name,mobile,company_name FROM customers WHERE mobile=? LIMIT 1").bind(phone).first();
+   if(!c){const id=uuid(),code="WA-"+day()+"-"+crypto.randomUUID().slice(0,8).toUpperCase();await env.DB.prepare("INSERT INTO customers (id,name,mobile,company_name,address,created_at,customer_code,user_id,profile_id,email) VALUES (?,?,?,?,?,?,?,?,?,?)").bind(id,name,phone,company||null,location,new Date().toISOString(),code,null,null,null).run();c={id,profile_id:null,name,mobile:phone,company_name:company||null};}
+   const now=new Date().toISOString(),id=uuid(),tn=await ticket(env,now),priority=["urgent","normal","low"].includes(String(b.priority||"").toLowerCase())?String(b.priority).toLowerCase():"normal",lat=b.latitude==null?null:Number(b.latitude),lon=b.longitude==null?null:Number(b.longitude);
+   await env.DB.prepare("INSERT INTO complaints (id,ticket_no,customer_id,category,service_type,title,description,address,location_text,latitude,longitude,status,priority,customer_name,customer_phone,company_name,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,tn,c.id,"WhatsApp Service Request","Service",problem,problem,location,location,Number.isFinite(lat)?lat:null,Number.isFinite(lon)?lon:null,"New",priority,name,phone,company||c.company_name||null,now,now).run();
+   const admins=await env.DB.prepare("SELECT id FROM profiles WHERE lower(role)='admin'").all();
+   for(const admin of admins.results||[])await env.DB.prepare("INSERT INTO notifications (id,user_id,complaint_id,title,message,type,created_at) VALUES (?,?,?,?,?,?,?)").bind(uuid(),admin.id,id,"New WhatsApp Complaint","New ticket "+tn+" received from "+name+".","complaint_update",now).run();
+   if(c.profile_id)await env.DB.prepare("INSERT INTO notifications (id,user_id,complaint_id,title,message,type,created_at) VALUES (?,?,?,?,?,?,?)").bind(uuid(),c.profile_id,id,"Complaint Registered","Your ticket "+tn+" has been registered successfully.","complaint_update",now).run();
+   return out({ok:true,data:{id,ticket_no:tn,status:"New",customer_id:c.id}},201);
+  }
+  if(action==="list_pending_events"){
+   const cutoff=String(b.cutoff||"");if(!cutoff)return err("Cutoff timestamp required");
+   const r=await env.DB.prepare("SELECT id,complaint_id,phone,customer_phone,event_type,message,status,created_at FROM whatsapp_notification_events WHERE status='pending' AND created_at>=? ORDER BY created_at ASC LIMIT 20").bind(cutoff).all();
+   return out({ok:true,data:r.results||[]});
+  }
+  if(action==="update_event"){
+   const id=String(b.id||"");const status=String(b.status||"");
+   if(!id||!["sent","failed"].includes(status))return err("Valid event id and status required");
+   const now=new Date().toISOString();
+   await env.DB.prepare("UPDATE whatsapp_notification_events SET status=?,sent_at=?,error_message=? WHERE id=? AND status='pending'").bind(status,status==="sent"?now:null,status==="failed"?String(b.error_message||"").slice(0,500):null,id).run();
+   return out({ok:true});
+  }
+  return err("Unsupported WhatsApp action",404);
+ }
+
  if(p==="/v1/auth/me"&&m==="GET"){try{const a=await auth(req,env),c=a.role==="customer"?await customer(env,a):null;return out({ok:true,user:{id:a.profile.id,name:a.profile.full_name,phone:a.profile.phone,role:a.role,customer_id:c?.id||null}});}catch(e){return err(e.message,401);}}
  let a;try{a=await auth(req,env);}catch(e){return err(e.message,401);}
  if(p==="/v1/customer/profile"&&m==="GET"&&a.role==="customer"){const cu=await customer(env,a);return cu?out({ok:true,data:cu}):err("Customer record not found",404);}
