@@ -198,3 +198,22 @@ Other route-level checks in this pass:
 - These are source-level findings only; they are not a complete penetration test or a deployed runtime verification.
 
 No code, Worker deployment, D1 schema/data, R2 objects, secrets, DNS, or WhatsApp session state was changed.
+
+
+## OTP lifecycle and test-harness follow-up (2026-12-22)
+
+A follow-up review of the complete Worker authentication helpers and repository test setup confirms:
+
+- `normalizeReport()` strips `customer_otp` from API report objects. This is a useful response-hardening measure, but it does not protect the OTP at rest or prevent replay/brute-force in the verification endpoint.
+- The service OTP is generated using `crypto.getRandomValues`, then stored in `service_reports.customer_otp` as a plaintext value and copied into the customer's authenticated in-app notification.
+- When a technician POSTs the report endpoint for an already-existing report, the code updates diagnosis/visit metadata but does not issue a fresh OTP. The existing code can therefore remain valid for the lifetime of that report unless another workflow changes it.
+- The existing repository has a Flutter unit-test target, but no dedicated Cloudflare Worker/API test runner or test script in the root package manifest. The existing Flutter test only covers phone normalization and email-identifier detection; it does not exercise Worker routes, D1 state transitions, R2 access control, or OTP lifecycle.
+
+Implementation sequencing recommendation:
+1. Add a Worker test harness (e.g. Miniflare/Wrangler-compatible test environment) with isolated D1 and R2 bindings; do not run integration tests against production D1.
+2. Add service OTP challenge schema and migration with expiry, attempts, consumed timestamp, and keyed hash. Define compatibility for existing in-progress reports before rollout.
+3. Change issue/verify paths together; verification must use an atomic conditional update so parallel requests cannot both consume the same challenge.
+4. Add regression tests for replay, expiry, lockout, concurrent requests, report ownership, and ensuring API report responses never expose OTP/hash fields.
+5. Run tests and CI against a staging D1/R2 environment, then prepare a separate reviewed deployment. Do not apply this migration to production as part of an audit-only change.
+
+This follow-up is documentation-only. No Worker code, migration, CI workflow, Cloudflare resource, production data, DNS, secret, or WhatsApp session was modified.
