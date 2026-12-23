@@ -35,8 +35,8 @@ async function putSession(env,wa,state,data){
  await env.DB.prepare("INSERT INTO bot_sessions(wa_id,state,data_json,updated_at) VALUES(?,?,?,unixepoch()) ON CONFLICT(wa_id) DO UPDATE SET state=excluded.state,data_json=excluded.data_json,updated_at=unixepoch()").bind(wa,state,JSON.stringify(data)).run();
 }
 async function createLead(env,wa,data){
- const id=crypto.randomUUID(),bytes=crypto.getRandomValues(new Uint8Array(3));
- const suffix=Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("").toUpperCase();
+ const id=crypto.randomUUID(),random=crypto.getRandomValues(new Uint32Array(1))[0];
+ const suffix=String(random%1000000).padStart(6,"0");
  const localDate=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date()).replaceAll("-","");
  const ticketNo="UMWA-"+localDate+"-"+suffix;
  await env.DB.prepare("INSERT INTO whatsapp_leads(id,wa_id,customer_name,category,camera_count,issue,site_name,address_mode,address_text,latitude,longitude,inquiry,status,created_at,ticket_no,media_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?, 'new',unixepoch(),?,?)")
