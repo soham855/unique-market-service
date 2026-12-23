@@ -77,3 +77,14 @@ test('Firebase identity requires phone provider and one exact unique profile mat
   assert.match(worker, /matches\.results\.length!==1/);
   assert.doesNotMatch(worker, /LIKE \? LIMIT 1/);
 });
+
+test('Public reviews API preserves approved positive-review publishing rules', () => {
+  const start = worker.indexOf('if(p==="/v1/public/reviews"&&m==="GET")');
+  assert.notEqual(start, -1, 'Public reviews endpoint must exist');
+  const end = worker.indexOf('if(p==="/_internal/legacy-storage-copy"', start);
+  const route = worker.slice(start, end);
+  for (const condition of ['sf.rating>=4', 'sf.publish_to_website=1', 'trim(COALESCE(sf.comment', 'trim(COALESCE(c.name', 'ORDER BY sf.created_at DESC LIMIT 12', 'substr(trim(sf.comment),1,500)']) {
+    assert.ok(route.includes(condition), 'Missing public review rule: ' + condition);
+  }
+  assert.ok(route.includes('JOIN customers c ON c.id=sf.customer_id'));
+});
