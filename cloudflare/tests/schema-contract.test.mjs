@@ -84,7 +84,7 @@ test('Complaint attachment API scopes upload, list and download to complaint own
   assert.match(worker, /row\.technician_id===a\.profile\.id/);
   assert.match(worker, /\/v1\\\/complaints\\\/\(\[0-9a-f-\]\{36\}\)\\\/attachments/);
   assert.match(worker, /complaint-attachments\/"\+a\.profile\.id\+"\/"\+ca\[1\]/);
-  assert.match(worker, /bytes\.byteLength>10\*1024\*1024/);
+  assert.match(worker, /total>maxBytes/);
   assert.match(worker, /await env\.FILES\.delete\(key\)/);
   assert.match(worker, /async function readLimitedBody\(req,maxBytes\)/);
   assert.match(worker, /readLimitedBody\(req,10\*1024\*1024\)/);
