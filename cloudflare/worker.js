@@ -36,6 +36,21 @@ async function complaintAccess(env,a,id){
  if(a.role==="customer"){const cu=await customer(env,a);return {exists:true,allowed:!!cu&&row.customer_id===cu.id,row};}
  return {exists:true,allowed:false,row};
 }
+async function readLimitedBody(req,maxBytes){
+ const reader=req.body?.getReader();
+ if(!reader)return new Uint8Array();
+ const chunks=[];let total=0;
+ while(true){
+  const {done,value}=await reader.read();
+  if(done)break;
+  total+=value.byteLength;
+  if(total>maxBytes){await reader.cancel();return null;}
+  chunks.push(value);
+ }
+ const bytes=new Uint8Array(total);let offset=0;
+ for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
+ return bytes;
+}
 const uuid=()=>crypto.randomUUID();
 function technicianEvidenceKey(key,uid,complaintId){const parts=String(key||"").split("/");return parts.length===3&&parts[0]===uid&&parts[1]===complaintId&&/^(before|after|signature)_\d{10,}\.(jpg|png)$/.test(parts[2]);}
 async function paymentOtpHash(secret,paymentId,otp){const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);const sig=await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(paymentId+":"+otp));return Array.from(new Uint8Array(sig),b=>b.toString(16).padStart(2,"0")).join("");}
@@ -269,8 +284,9 @@ async function run(req,env){
   if(!["image/jpeg","image/png","image/webp","video/mp4","application/pdf"].includes(type))return err("Unsupported attachment type",415);
   const declared=Number(req.headers.get("Content-Length")||0);
   if(declared>10*1024*1024)return err("File exceeds 10 MB",413);
-  const bytes=await req.arrayBuffer();
-  if(!bytes.byteLength||bytes.byteLength>10*1024*1024)return err("Attachment must be between 1 byte and 10 MB",413);
+  const bytes=await readLimitedBody(req,10*1024*1024);
+  if(bytes===null)return err("File exceeds 10 MB",413);
+  if(!bytes.byteLength)return err("Attachment cannot be empty",400);
   const rawName=String(u.searchParams.get("file_name")||"attachment").slice(0,255);
   const safeName=rawName.replace(/[^a-zA-Z0-9._-]/g,"_").slice(0,120)||"attachment";
   const id=uuid(),now=new Date().toISOString(),key="complaint-attachments/"+a.profile.id+"/"+ca[1]+"/"+id+"-"+safeName;
