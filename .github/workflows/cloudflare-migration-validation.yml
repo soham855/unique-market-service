@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - cloudflare/meta-worker-source-sync
+      - cloudflare/public-reviews-api
     paths:
       - 'cloudflare/**'
       - 'flutter_app/**'
