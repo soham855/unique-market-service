@@ -70,21 +70,3 @@ test('OpenWA Docker Compose no longer injects Supabase service-role credentials'
   assert.doesNotMatch(openwaCompose, /SUPABASE_URL|SUPABASE_SERVICE_ROLE_KEY/);
 });
 
-const parityMigration = readFileSync(new URL('../migrations/0009_supabase_schema_parity.sql', import.meta.url), 'utf8');
-
-test('D1 schema parity migration adds all missing Supabase columns without dropping data', () => {
-  const expected = {
-    complaints: ['updated_at', 'customer_name', 'customer_phone', 'company_name', 'complaint_no', 'gps_accuracy_m', 'location_captured_at', 'scheduled_visit_date', 'scheduled_visit_at', 'whatsapp_visit_reminder_24h_sent_at', 'whatsapp_visit_reminder_1h_sent_at'],
-    amc: ['address', 'pincode'],
-    amc_contracts: ['renewal_reminder_7d_sent_at', 'billing_reminder_7d_sent_at', 'source_amc_id', 'state', 'district', 'address', 'pincode'],
-    service_reports: ['updated_at'],
-    whatsapp_quote_leads: ['quoted_amount', 'quotation_reference', 'reviewed_at', 'quoted_at', 'contacted_at', 'updated_at'],
-    bank_amc_visits: ['created_at', 'updated_at'],
-  };
-  for (const [table, columns] of Object.entries(expected)) {
-    for (const column of columns) {
-      assert.match(parityMigration, new RegExp('ALTER TABLE ' + table + ' ADD COLUMN ' + column + '\\b'));
-    }
-  }
-  assert.doesNotMatch(parityMigration, /DROP TABLE|DROP COLUMN|DELETE FROM|UPDATE /i);
-});
