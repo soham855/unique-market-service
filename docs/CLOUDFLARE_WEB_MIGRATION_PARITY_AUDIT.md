@@ -397,3 +397,8 @@ Both pull requests remain draft and neither has been deployed to production. The
 ### Public-review data parity note
 
 A read-only production D1 count after the PR #42 implementation found one `service_feedback` row, one positive rating, and zero rows explicitly marked `publish_to_website=1` with a non-empty comment. The new endpoint therefore returns an empty list today, matching the existing RPC's publication gate; it must not expose the unapproved feedback row. Publishing a review remains an explicit Admin action, not part of migration.
+
+
+### Credential cleanup scope update
+
+The credential-like NVIDIA value has now been replaced with a placeholder on the active Cloudflare migration branches (`cloudflare/baileys-d1-lease`, `cloudflare/migration-phase-1`, `cloudflare/meta-worker-source-sync`, `cloudflare/web-migration-audit`, and `cloudflare-d1-staging`), as well as the related attachment/review branches and default `main`. The value remains in earlier Git commits, so branch-file cleanup does not revoke it or erase historical exposure. Rotate/revoke it with the NVIDIA provider; do not reuse the old value.
