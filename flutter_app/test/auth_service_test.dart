@@ -1,17 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:instant_services/services/auth_service.dart';
 
 void main() {
   late AuthService auth;
 
   setUp(() {
-    auth = AuthService(
-      SupabaseClient(
-        'https://example.supabase.co',
-        'test-publishable-key',
-      ),
-    );
+    auth = AuthService();
   });
 
   group('AuthService phone normalization', () {

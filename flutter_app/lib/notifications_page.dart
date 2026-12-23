@@ -1,5 +1,5 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'services/notification_service.dart';
 import 'app_localizations.dart';
 
@@ -14,24 +14,14 @@ class _NotificationsPageState extends State<NotificationsPage> {
   List<Map<String, dynamic>> items = [];
   bool loading = true;
   String? error;
-  RealtimeChannel? channel;
+  Timer? timer;
 
   @override
   void initState() {
     super.initState();
-    service = NotificationService(Supabase.instance.client);
+    service = NotificationService();
     load();
-    final user = Supabase.instance.client.auth.currentUser;
-    if (user != null) {
-      channel = Supabase.instance.client.channel('mobile-notifications-' + user.id)
-        .onPostgresChanges(
-          event: PostgresChangeEvent.insert,
-          schema: 'public',
-          table: 'notifications',
-          filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'user_id', value: user.id),
-          callback: (_) => load(),
-        ).subscribe();
-    }
+    timer = Timer.periodic(const Duration(seconds: 15), (_) => load());
   }
 
   Future<void> load() async {
@@ -48,7 +38,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
 
   @override
   void dispose() {
-    if (channel != null) Supabase.instance.client.removeChannel(channel!);
+    timer?.cancel();
     super.dispose();
   }
 

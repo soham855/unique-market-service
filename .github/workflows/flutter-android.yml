@@ -49,6 +49,46 @@ jobs:
             exit 1
           fi
 
+      - name: Upgrade Kotlin Gradle plugin for Firebase Auth
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          kts = Path("android/settings.gradle.kts")
+          groovy = Path("android/settings.gradle")
+          if kts.exists():
+              text = kts.read_text()
+              text, n = re.subn(r'(id\("org\.jetbrains\.kotlin\.android"\)\s+version\s+")([^"]+)(")', r'\g<1>2.3.21\3', text)
+              if n == 0:
+                  raise SystemExit("Kotlin plugin declaration not found")
+              kts.write_text(text)
+          elif groovy.exists():
+              text = groovy.read_text()
+              text, n = re.subn(r"(id 'org\.jetbrains\.kotlin\.android' version ')([^']+)(')", r'\g<1>2.3.21\3', text)
+              if n == 0:
+                  raise SystemExit("Kotlin plugin declaration not found")
+              groovy.write_text(text)
+          PY
+
+      - name: Migrate Android Kotlin compiler options
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          path = Path("android/app/build.gradle.kts")
+          if path.exists():
+              text = path.read_text()
+              text, n = re.subn(
+                  r'\n\s*kotlinOptions\s*\{\s*jvmTarget\s*=\s*JavaVersion\.VERSION_11\.toString\(\)\s*\}\s*',
+                  '\n',
+                  text,
+              )
+              if n == 0:
+                  raise SystemExit("Legacy kotlinOptions jvmTarget block not found")
+              text += '\n\nkotlin {\n    compilerOptions {\n        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11)\n    }\n}\n'
+              path.write_text(text)
+          PY
+
       - name: Align Android launcher package with application ID
         run: |
           python3 - <<'PY'
@@ -135,13 +175,13 @@ jobs:
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
       - name: Build debug APK
-        run: flutter build apk --debug --dart-define=SUPABASE_URL=https://tfscvycomllamoubtlcf.supabase.co --dart-define=SUPABASE_PUBLISHABLE_KEY=sb_publishable_VeJIjcsILLniCHf2HjA20A_xlMydma0
+        run: flutter build apk --debug --target lib/main.dart
 
       - name: Build release APK
-        run: flutter build apk --release --dart-define=SUPABASE_URL=https://tfscvycomllamoubtlcf.supabase.co --dart-define=SUPABASE_PUBLISHABLE_KEY=sb_publishable_VeJIjcsILLniCHf2HjA20A_xlMydma0
+        run: flutter build apk --release --target lib/main.dart
 
       - name: Build release AAB
-        run: flutter build appbundle --release --dart-define=SUPABASE_URL=https://tfscvycomllamoubtlcf.supabase.co --dart-define=SUPABASE_PUBLISHABLE_KEY=sb_publishable_VeJIjcsILLniCHf2HjA20A_xlMydma0
+        run: flutter build appbundle --release --target lib/main.dart
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
@@ -153,13 +193,13 @@ jobs:
       - name: Upload release APK
         uses: actions/upload-artifact@v4
         with:
-          name: instant-services-release-apk
+          name: unique-market-customer-release-apk
           path: flutter_app/build/app/outputs/flutter-apk/app-release.apk
           retention-days: 30
 
       - name: Upload release AAB
         uses: actions/upload-artifact@v4
         with:
-          name: instant-services-release-aab
+          name: unique-market-customer-release-aab
           path: flutter_app/build/app/outputs/bundle/release/app-release.aab
           retention-days: 30

@@ -2,13 +2,15 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'firebase_options.dart';
+import 'services/cloudflare_api_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
-import 'config/supabase_config.dart';
 import 'services/auth_service.dart';
 import 'services/technician_service.dart';
 import 'services/push_notification_service.dart';
@@ -16,9 +18,7 @@ import 'services/push_notification_service.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SharedPreferences.getInstance();
-  if (SupabaseConfig.isConfigured) {
-    await Supabase.initialize(url: SupabaseConfig.url, publishableKey: SupabaseConfig.publishableKey);
-  }
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   runApp(const TechnicianApp());
 }
 
@@ -80,7 +80,7 @@ class TechnicianApp extends StatelessWidget {
         ),
       ),
     ),
-    home: SupabaseConfig.isConfigured ? const TechnicianSessionGate() : const Scaffold(body: Center(child: Text('Supabase is not configured.'))),
+    home: const TechnicianSessionGate(),
   );
 }
 
@@ -99,9 +99,8 @@ class _TechnicianSessionGateState extends State<TechnicianSessionGate> {
   }
 
   Future<void> _checkSession() async {
-    final client=Supabase.instance.client;
-    final session=client.auth.currentSession;
-    if(session==null){if(mounted)setState((){loading=false;allowed=false;});return;}
+    final user=FirebaseAuth.instance.currentUser;
+    if(user==null){if(mounted)setState((){loading=false;allowed=false;});return;}
     try{
       final prefs=await SharedPreferences.getInstance();
       final remember=prefs.getBool('technician_remember_me')??true;
@@ -109,13 +108,13 @@ class _TechnicianSessionGateState extends State<TechnicianSessionGate> {
       if(!remember || until<=DateTime.now().millisecondsSinceEpoch){
         await prefs.remove('technician_remember_until_ms');
         await prefs.remove('technician_remember_me');
-        await client.auth.signOut();
+        await FirebaseAuth.instance.signOut();
         if(mounted)setState((){loading=false;allowed=false;});
         return;
       }
-      final role=await AuthService(client).resolveRole(session.user.id);
+      final role=await AuthService().resolveRole(user.uid);
       if(role!='technician'){
-        await client.auth.signOut();
+        await FirebaseAuth.instance.signOut();
         if(mounted)setState((){loading=false;allowed=false;});
         return;
       }
@@ -151,7 +150,7 @@ class _TechnicianLoginPageState extends State<TechnicianLoginPage> {
   Future<void> send() async {
     setState(() => busy = true);
     try {
-      await AuthService(Supabase.instance.client).sendOtp(phone());
+      await AuthService().sendOtp(phone());
       if (mounted) setState(() { sent = true; busy = false; });
     } catch (e) {
       if (mounted) { setState(() => busy = false); ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString()))); }
@@ -160,11 +159,11 @@ class _TechnicianLoginPageState extends State<TechnicianLoginPage> {
   Future<void> verify() async {
     setState(() => busy = true);
     try {
-      final r = await AuthService(Supabase.instance.client).verifyOtp(identifier: phone(), token: otp.text);
+      final r = await AuthService().verifyOtp(identifier: phone(), token: otp.text, expectedRole: 'technician');
       if (r.user == null) throw Exception('OTP verification failed.');
-      final role = await AuthService(Supabase.instance.client).resolveRole(r.user!.id);
+      final role = await AuthService().resolveRole(r.user!.id);
       if (role != 'technician') {
-        await Supabase.instance.client.auth.signOut();
+        await FirebaseAuth.instance.signOut();
         throw Exception('This account is not a Technician account.');
       }
       final prefs = await SharedPreferences.getInstance();
@@ -213,7 +212,7 @@ class TechnicianHomePage extends StatefulWidget {
   @override State<TechnicianHomePage> createState() => _TechnicianHomePageState();
 }
 class _TechnicianHomePageState extends State<TechnicianHomePage> {
-  final service = TechnicianService(Supabase.instance.client);
+  final service = TechnicianService();
   List<Map<String,dynamic>> jobs = [];
   Map<String,dynamic>? tech;
   bool loading = true;
@@ -221,20 +220,16 @@ class _TechnicianHomePageState extends State<TechnicianHomePage> {
   int unreadNotifications = 0;
   late final PushNotificationService pushService;
   Timer? _timer;
-  @override void initState() { super.initState(); pushService = PushNotificationService(Supabase.instance.client); pushService.initialize(); load(); _timer = Timer.periodic(const Duration(seconds:10), (_) => load()); }
+  @override void initState() { super.initState(); pushService = PushNotificationService(); pushService.initialize(); load(); _timer = Timer.periodic(const Duration(seconds:10), (_) => load()); }
   @override void dispose() { _timer?.cancel(); super.dispose(); }
   Future<void> load() async {
     try {
       tech = await service.technician();
       jobs = await service.jobs();
-      final user = Supabase.instance.client.auth.currentUser;
+      final user = FirebaseAuth.instance.currentUser;
       if (user != null) {
-        final rows = await Supabase.instance.client
-            .from('notifications')
-            .select('id')
-            .eq('user_id', user.id)
-            .isFilter('read_at', null);
-        unreadNotifications = rows.length;
+        final rows = await CloudflareApiProvider.instance.notifications();
+        unreadNotifications = rows.where((n) => n['read_at'] == null).length;
       }
     } catch (_) {}
     if (mounted) setState(() => loading = false);
@@ -243,7 +238,7 @@ class _TechnicianHomePageState extends State<TechnicianHomePage> {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('technician_remember_until_ms');
     await prefs.remove('technician_remember_me');
-    await Supabase.instance.client.auth.signOut();
+    await FirebaseAuth.instance.signOut();
     if (mounted) Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => const TechnicianLoginPage()), (_) => false);
   }
   @override
@@ -311,6 +306,12 @@ class _TechnicianHomePageState extends State<TechnicianHomePage> {
         }
         if (i == 3) {
           setState(() => tab = 3);
+          await Navigator.push(context, MaterialPageRoute(builder: (_) => TechnicianPaymentsPage(service: service)));
+          if (mounted) { setState(() => tab = 0); load(); }
+          return;
+        }
+        if (i == 4) {
+          setState(() => tab = 4);
           await Navigator.push(context, MaterialPageRoute(builder: (_) => TechnicianProfilePage(technician: tech, onLogout: logout)));
           if (mounted) { setState(() => tab = 0); load(); }
         }
@@ -318,11 +319,146 @@ class _TechnicianHomePageState extends State<TechnicianHomePage> {
         NavigationDestination(icon: Icon(Icons.dashboard_outlined), label: 'Home'),
         NavigationDestination(icon: Icon(Icons.work_outline), label: 'Jobs'),
         NavigationDestination(icon: Icon(Icons.schedule_outlined), label: 'Schedule'),
+        NavigationDestination(icon: Icon(Icons.payments_outlined), label: 'Payments'),
         NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profile'),
       ]),
     );
   }
   Widget _metric(String title, String value, IconData icon) => Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(children: [Icon(icon, color: const Color(0xFF0B63F6)), const SizedBox(height: 7), Text(value, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)), Text(title, style: const TextStyle(color: Colors.black54))])));
+}
+
+
+class TechnicianPaymentEntryPage extends StatefulWidget {
+  final TechnicianService service;
+  final String complaintId;
+  final String ticketNo;
+  const TechnicianPaymentEntryPage({super.key, required this.service, required this.complaintId, required this.ticketNo});
+  @override State<TechnicianPaymentEntryPage> createState() => _TechnicianPaymentEntryPageState();
+}
+
+class _TechnicianPaymentEntryPageState extends State<TechnicianPaymentEntryPage> {
+  final amount = TextEditingController();
+  final utr = TextEditingController();
+  final notes = TextEditingController();
+  String mode = 'Cash';
+  bool saving = false;
+  @override void dispose() { amount.dispose(); utr.dispose(); notes.dispose(); super.dispose(); }
+  Future<void> submit() async {
+    final value = double.tryParse(amount.text.trim());
+    if (value == null || value <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter a valid amount.')));
+      return;
+    }
+    if (mode == 'UPI' && utr.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter UPI UTR/reference number.')));
+      return;
+    }
+    setState(() => saving = true);
+    try {
+      await widget.service.recordPayment(widget.complaintId,
+        amount: value, mode: mode,
+        referenceNo: mode == 'UPI' ? utr.text.trim() : null,
+        notes: notes.text.trim().isEmpty ? null : notes.text.trim(),
+      );
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    } finally { if (mounted) setState(() => saving = false); }
+  }
+  @override Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Record Payment')),
+    body: ListView(padding: const EdgeInsets.all(18), children: [
+      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(widget.ticketNo, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
+        const SizedBox(height: 8),
+        const Text('Record the amount received for this assigned service. Payment confirmation is controlled by the Admin/customer verification workflow.'),
+      ]))),
+      const SizedBox(height: 14),
+      TextField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Amount received (₹)', prefixIcon: Icon(Icons.currency_rupee))),
+      const SizedBox(height: 12),
+      DropdownButtonFormField<String>(
+        value: mode,
+        decoration: const InputDecoration(labelText: 'Payment mode'),
+        items: const [
+          DropdownMenuItem(value: 'Cash', child: Text('Cash')),
+          DropdownMenuItem(value: 'UPI', child: Text('UPI')),
+        ],
+        onChanged: saving ? null : (v) { if (v != null) setState(() => mode = v); },
+      ),
+      if (mode == 'UPI') ...[
+        const SizedBox(height: 12),
+        TextField(controller: utr, decoration: const InputDecoration(labelText: 'UPI UTR / Reference Number')),
+      ],
+      const SizedBox(height: 12),
+      TextField(controller: notes, maxLines: 3, decoration: const InputDecoration(labelText: 'Notes (optional)')),
+      if (mode == 'Cash') const Padding(
+        padding: EdgeInsets.only(top: 14),
+        child: Text('Cash will be saved as Pending OTP. It cannot be confirmed until the customer verifies the payment OTP.', style: TextStyle(color: Colors.deepOrange, fontWeight: FontWeight.w600)),
+      ) else const Padding(
+        padding: EdgeInsets.only(top: 14),
+        child: Text('UPI will be saved as Pending Verification until Admin review.', style: TextStyle(color: Colors.black54, fontWeight: FontWeight.w600)),
+      ),
+      const SizedBox(height: 20),
+      SizedBox(height: 52, child: FilledButton(
+        onPressed: saving ? null : submit,
+        child: saving ? const CircularProgressIndicator() : const Text('SUBMIT PAYMENT'),
+      )),
+    ]),
+  );
+}
+
+
+class TechnicianPaymentsPage extends StatefulWidget {
+  final TechnicianService service;
+  const TechnicianPaymentsPage({super.key, required this.service});
+  @override State<TechnicianPaymentsPage> createState() => _TechnicianPaymentsPageState();
+}
+
+class _TechnicianPaymentsPageState extends State<TechnicianPaymentsPage> {
+  List<Map<String,dynamic>> rows = [];
+  bool loading = true;
+  String? error;
+  @override void initState() { super.initState(); load(); }
+  Future<void> load() async {
+    try {
+      final data = await widget.service.payments();
+      if (mounted) setState(() { rows = data; loading = false; error = null; });
+    } catch (e) {
+      if (mounted) setState(() { loading = false; error = e.toString(); });
+    }
+  }
+  Future<void> requestOtp(String paymentId) async {
+    try {
+      await widget.service.requestCashPaymentOtp(paymentId);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('OTP sent to the customer in-app notifications.')));
+      await load();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
+  @override Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Payment History'), actions: [IconButton(onPressed: load, icon: const Icon(Icons.refresh))]),
+    body: loading ? const Center(child: CircularProgressIndicator()) : RefreshIndicator(
+      onRefresh: load,
+      child: ListView(padding: const EdgeInsets.all(16), children: [
+        if (error != null) Card(child: Padding(padding: const EdgeInsets.all(14), child: Text(error!))),
+        Card(child: const Padding(padding: EdgeInsets.all(14), child: Text('For Cash, request an OTP and ask the customer to verify it in their own app. UPI remains Pending Verification until Admin review.', style: TextStyle(color: Colors.black87)))),
+        if (rows.isEmpty) const Padding(padding: EdgeInsets.all(28), child: Center(child: Text('No technician payments recorded yet.'))),
+        ...rows.map((p) => Card(
+          margin: const EdgeInsets.only(bottom: 10),
+          child: ListTile(
+            leading: CircleAvatar(child: Icon((p['mode']?.toString().toLowerCase() == 'cash') ? Icons.money : Icons.account_balance_wallet_outlined)),
+            title: Text('₹${p['amount'] ?? '0'}  •  ${p['mode'] ?? 'Payment'}', style: const TextStyle(fontWeight: FontWeight.w800)),
+            subtitle: Text('${p['ticket_no'] ?? p['complaint_id'] ?? ''}\n${p['payment_status'] ?? p['status'] ?? 'Pending'}'),
+            isThreeLine: true,
+            trailing: (p['mode']?.toString().toLowerCase() == 'cash' && (p['status']?.toString().toLowerCase() == 'pending'))
+              ? TextButton(onPressed: () => requestOtp(p['id'].toString()), child: const Text('REQUEST OTP'))
+              : const Icon(Icons.chevron_right),
+          ),
+        )),
+      ]),
+    ),
+  );
 }
 
 
@@ -539,15 +675,14 @@ class _TechnicianNotificationsPageState extends State<TechnicianNotificationsPag
   @override void initState(){super.initState(); load(); _timer=Timer.periodic(const Duration(seconds:10), (_) => load());}
   @override void dispose(){_timer?.cancel(); super.dispose();}
   Future<void> load()async{
-    final user=Supabase.instance.client.auth.currentUser;
+    final user=FirebaseAuth.instance.currentUser;
     if(user==null){if(mounted)setState(()=>loading=false);return;}
     try{
-      final rows=await Supabase.instance.client.from('notifications').select().eq('user_id',user.id).order('created_at',ascending:false).limit(100);
-      items=List<Map<String,dynamic>>.from(rows);
+      items=await CloudflareApiProvider.instance.notifications();
     }catch(_){}
     if(mounted)setState(()=>loading=false);
   }
-  Future<void> markRead(String id)async{try{await Supabase.instance.client.from('notifications').update({'read_at':DateTime.now().toUtc().toIso8601String()}).eq('id',id); await load();}catch(_){}}
+  Future<void> markRead(String id)async{try{await CloudflareApiProvider.instance.markNotificationRead(id); await load();}catch(_){}}
   @override Widget build(BuildContext context)=>Scaffold(
     appBar:AppBar(title:const Text('Notifications'),actions:[IconButton(onPressed:load,icon:const Icon(Icons.refresh))]),
     body:loading?const Center(child:CircularProgressIndicator()):RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(12),children:[
@@ -676,7 +811,7 @@ class TechnicianJobDetailsPage extends StatefulWidget {
 }
 
 class _TechnicianJobDetailsPageState extends State<TechnicianJobDetailsPage> {
-  final service = TechnicianService(Supabase.instance.client);
+  final service = TechnicianService();
   final picker = ImagePicker();
   final diagnosis = TextEditingController();
   final work = TextEditingController();
@@ -841,6 +976,17 @@ class _TechnicianJobDetailsPageState extends State<TechnicianJobDetailsPage> {
               Expanded(child: TextField(controller: other, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Other ₹', border: OutlineInputBorder()))),
             ]),
           ]))),
+          SizedBox(height: 50, child: OutlinedButton.icon(
+            onPressed: busy ? null : () async {
+              final saved = await Navigator.push<bool>(context, MaterialPageRoute(
+                builder: (_) => TechnicianPaymentEntryPage(service: service, complaintId: j['id'].toString(), ticketNo: (j['ticket_no'] ?? j['complaint_no'] ?? '').toString()),
+              ));
+              if (saved == true && mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Payment recorded. Check its pending status in Payments.')));
+            },
+            icon: const Icon(Icons.add_card_outlined),
+            label: const Text('RECORD CUSTOMER PAYMENT'),
+          )),
+          const SizedBox(height: 10),
           Card(child: ListTile(leading: Icon(otpOk ? Icons.verified : Icons.pin_outlined), title: Text(otpOk ? 'Customer OTP Verified' : 'Customer OTP Verification'), subtitle: Text(otpOk ? 'Customer approved service completion.' : 'Ask the customer for the OTP shown in their Customer App.'), trailing: otpOk ? const Icon(Icons.check_circle) : null)),
           if (!otpOk) Row(children: [
             Expanded(child: TextField(controller: otp, keyboardType: TextInputType.number, maxLength: 6, decoration: const InputDecoration(labelText: 'Customer OTP', border: OutlineInputBorder()))),

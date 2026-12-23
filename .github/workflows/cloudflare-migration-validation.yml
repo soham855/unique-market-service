@@ -1,0 +1,42 @@
+name: Cloudflare migration Flutter validation
+
+on:
+  push:
+    branches:
+      - cloudflare/migration-phase-1
+    paths:
+      - 'flutter_app/**'
+      - 'cloudflare/**'
+      - 'whatsapp-bot/**'
+      - '.env.openwa.example'
+      - '.github/workflows/cloudflare-migration-validation.yml'
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: flutter_app
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Cloudflare Worker JavaScript syntax
+        working-directory: .
+        run: node --check cloudflare/worker.js
+      - name: Validate OpenWA bridge JavaScript syntax
+        working-directory: .
+        run: node --check whatsapp-bot/openwa-bridge.mjs
+      - name: Run Cloudflare Worker schema contract tests
+        working-directory: .
+        run: npm run test:cloudflare
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.35.2'
+          channel: stable
+          cache: true
+      - name: Resolve dependencies
+        run: flutter pub get
+      - name: Analyze migration code
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Run Flutter unit tests
+        run: flutter test

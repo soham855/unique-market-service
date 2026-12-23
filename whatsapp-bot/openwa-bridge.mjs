@@ -3,8 +3,8 @@ import fs from 'node:fs'
 import crypto from 'node:crypto'
 
 const PORT = Number(process.env.PORT || 10000)
-const SUPABASE_URL = String(process.env.SUPABASE_URL || 'https://tfscvycomllamoubtlcf.supabase.co').replace(/\/$/, '')
-const SUPABASE_SERVICE_ROLE_KEY = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim()
+const CLOUDFLARE_API_URL = String(process.env.CLOUDFLARE_API_URL || 'https://unique-market-api.uniquemarket-amc.workers.dev').replace(/\/$/, '')
+const WHATSAPP_SERVICE_TOKEN = String(process.env.WHATSAPP_SERVICE_TOKEN || '').trim()
 const OPENWA_URL = String(process.env.OPENWA_URL || 'http://openwa-api:2785').replace(/\/$/, '')
 const OPENWA_API_KEY_ENV = String(process.env.OPENWA_API_KEY || '').trim()
 const OPENWA_DATA_KEY_FILE = String(process.env.OPENWA_DATA_KEY_FILE || '/openwa-data/.api-key')
@@ -52,13 +52,13 @@ async function openwa(pathname, options = {}) {
   if (!response.ok) throw new Error('OpenWA ' + response.status + ': ' + (body ? JSON.stringify(body) : raw.slice(0, 500)))
   return body
 }
-async function supabase(pathname, options = {}) {
-  if (!SUPABASE_SERVICE_ROLE_KEY) throw new Error('Supabase service role key is not configured')
-  const response = await fetch(SUPABASE_URL + '/rest/v1' + pathname, { ...options, headers: { apikey: SUPABASE_SERVICE_ROLE_KEY, Authorization: 'Bearer ' + SUPABASE_SERVICE_ROLE_KEY, 'Content-Type': 'application/json', ...(options.headers || {}) } })
+async function cloudflare(action, data = {}) {
+  if (!WHATSAPP_SERVICE_TOKEN || WHATSAPP_SERVICE_TOKEN.length < 32) throw new Error('Cloudflare WhatsApp service token is not configured')
+  const response = await fetch(CLOUDFLARE_API_URL + '/_internal/whatsapp', { method: 'POST', headers: { 'X-WhatsApp-Service-Token': WHATSAPP_SERVICE_TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...data }) })
   const raw = await response.text()
   let body = null
   try { body = raw ? JSON.parse(raw) : null } catch {}
-  if (!response.ok) throw new Error('Supabase ' + response.status + ': ' + (body ? JSON.stringify(body) : raw.slice(0, 500)))
+  if (!response.ok || body?.ok === false) throw new Error('Cloudflare WhatsApp API ' + response.status + ': ' + (body?.error || raw.slice(0, 500)))
   return body
 }
 async function ensureSession() {
@@ -129,44 +129,32 @@ async function sendDocument(phoneOrJid, url, filename = 'Unique-Market-Receipt.p
 async function markProcessed(key, messageId) {
   if (!key) return true
   try {
-    const rows = await supabase('/whatsapp_openwa_processed_events', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=representation' }, body: JSON.stringify({ idempotency_key: key, message_id: messageId || null }) })
-    return Array.isArray(rows) && rows.length > 0
+    const result = await cloudflare('mark_processed', { idempotency_key: key, message_id: messageId || null })
+    return !!result.processed
   } catch (err) {
     if (/409|duplicate|unique/i.test(String(err?.message || err))) return false
     throw err
   }
 }
 async function getConversation(phone) {
-  const rows = await supabase('/whatsapp_conversation_sessions?phone=eq.' + encodeURIComponent(phone) + '&limit=1')
-  return rows?.[0] || null
+  const result = await cloudflare('get_conversation', { phone })
+  return result.data || null
 }
 async function saveConversation(phone, step, state) {
-  await supabase('/whatsapp_conversation_sessions?on_conflict=phone', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ phone, step, state, updated_at: new Date().toISOString() }) })
+  await cloudflare('save_conversation', { phone, step, state })
 }
 async function clearConversation(phone) {
-  await supabase('/whatsapp_conversation_sessions?phone=eq.' + encodeURIComponent(phone), { method: 'DELETE', headers: { Prefer: 'return=minimal' } })
+  await cloudflare('clear_conversation', { phone })
 }
 async function findOrCreateCustomer(phone, name, location) {
-  const existing = await supabase('/customers?select=id,name,mobile,company_name,address&mobile=eq.' + encodeURIComponent(phone) + '&limit=1')
-  if (existing?.[0]?.id) {
-    const patch = {}
-    if (name && !existing[0].name) patch.name = name
-    if (location) patch.address = location
-    if (Object.keys(patch).length) await supabase('/customers?id=eq.' + encodeURIComponent(existing[0].id), { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(patch) })
-    return { ...existing[0], ...patch }
-  }
-  const rows = await supabase('/customers', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ name: name || 'WhatsApp Customer', mobile: phone, address: location || null }) })
-  return rows?.[0] || null
+  const result = await cloudflare('find_or_create_customer', { phone, name, location })
+  return result.data || null
 }
 async function createComplaint(state, phone) {
-  const customer = await findOrCreateCustomer(phone, state.name, state.location)
-  const rows = await supabase('/complaints', {
-    method: 'POST', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({ customer_id: customer?.id || null, category: 'WhatsApp Service Request', service_type: 'Service', title: state.problem, description: state.problem, priority: state.priority || 'normal', status: 'open', location_text: state.location, address: state.location, latitude: state.latitude ?? null, longitude: state.longitude ?? null, customer_name: state.name, customer_phone: phone, company_name: state.company_name || null })
-  })
-  const complaint = rows?.[0]
-  if (!complaint?.id) throw new Error('Complaint insert returned no id')
-  return complaint
+  await findOrCreateCustomer(phone, state.name, state.location)
+  const result = await cloudflare('create_complaint', { phone, name: state.name, company_name: state.company_name, location: state.location, latitude: state.latitude, longitude: state.longitude, problem: state.problem, priority: state.priority })
+  if (!result.data?.id) throw new Error('Complaint insert returned no id')
+  return result.data
 }
 async function handleIncoming(payload) {
   const data = payload?.data || {}
@@ -237,7 +225,8 @@ async function handleIncoming(payload) {
 async function processNotificationEvents() {
   try {
     const cutoff = new Date(Date.now() - EVENT_MAX_AGE_HOURS * 3600 * 1000).toISOString()
-    const rows = await supabase('/whatsapp_notification_events?select=id,phone,customer_phone,event_type,message,status,created_at&status=eq.pending&created_at=gte.' + encodeURIComponent(cutoff) + '&order=created_at.asc&limit=20')
+    const result = await cloudflare('list_pending_events', { cutoff })
+    const rows = result.data || []
     for (const event of rows || []) {
       try {
         const customerPhone = normalizePhone(event.customer_phone || event.phone)
@@ -253,9 +242,9 @@ async function processNotificationEvents() {
         if (marker?.[1] && customerPhone) await sendDocument(customerPhone, marker[1], 'Unique-Market-' + (event.complaint_id || 'Receipt') + '.pdf')
         const message = brand(String(event.message || '').replace(/\n?\[\[PDF_URL=https?:\/\/[^\]]+\]\]\s*$/i, ''))
         for (const recipient of [...new Set(recipients)]) if (recipient) await sendText(recipient, message)
-        await supabase('/whatsapp_notification_events?id=eq.' + encodeURIComponent(event.id), { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ status: 'sent', sent_at: new Date().toISOString(), error_message: null }) })
+        await cloudflare('update_event', { id: event.id, status: 'sent' })
       } catch (err) {
-        await supabase('/whatsapp_notification_events?id=eq.' + encodeURIComponent(event.id), { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ status: 'failed', error_message: String(err?.message || err).slice(0, 500) }) }).catch(() => {})
+        await cloudflare('update_event', { id: event.id, status: 'failed', error_message: String(err?.message || err).slice(0, 500) }).catch(() => {})
         console.error('Notification event failed:', event.id, err)
       }
     }

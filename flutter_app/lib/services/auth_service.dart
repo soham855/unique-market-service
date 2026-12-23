@@ -1,8 +1,25 @@
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
+import 'cloudflare_api_provider.dart';
+import 'cloudflare_auth_service.dart';
+
+class AuthUser {
+  const AuthUser(this.id);
+  final String id;
+}
+
+class AuthResult {
+  const AuthResult(this.user);
+  final AuthUser? user;
+}
+
+/// Phone OTP authentication is handled by Firebase; roles are resolved by the
+/// Cloudflare Worker against the migrated profiles table.
 class AuthService {
-  final SupabaseClient client;
-  AuthService(this.client);
+  AuthService([Object? legacyClient]);
+
+  final _auth = CloudflareAuthService();
+  final _api = CloudflareApiProvider.instance;
 
   bool isEmail(String identifier) => identifier.trim().contains('@');
 
@@ -14,53 +31,33 @@ class AuthService {
   }
 
   Future<void> sendOtp(String identifier) async {
-    final value = identifier.trim();
-    if (isEmail(value)) {
-      await client.auth.signInWithOtp(
-        email: value.toLowerCase(),
-        shouldCreateUser: false,
-      );
-    } else {
-      await client.auth.signInWithOtp(
-        phone: normalizePhone(value),
-        shouldCreateUser: false,
-      );
+    if (isEmail(identifier)) {
+      throw UnsupportedError('Please sign in with your registered mobile number.');
     }
+    await _auth.sendOtp(normalizePhone(identifier));
   }
 
-  Future<AuthResponse> verifyOtp({
+  Future<AuthResult> verifyOtp({
     required String identifier,
     required String token,
-  }) {
-    final value = identifier.trim();
-    if (isEmail(value)) {
-      return client.auth.verifyOTP(
-        email: value.toLowerCase(),
-        token: token.trim(),
-        type: OtpType.email,
-      );
+    String expectedRole = 'customer',
+  }) async {
+    if (isEmail(identifier)) {
+      throw UnsupportedError('Please sign in with your registered mobile number.');
     }
-    return client.auth.verifyOTP(
-      phone: normalizePhone(value),
-      token: token.trim(),
-      type: OtpType.sms,
-    );
+    await _auth.verifyOtp(smsCode: token, expectedRole: expectedRole);
+    final user = FirebaseAuth.instance.currentUser;
+    return AuthResult(user == null ? null : AuthUser(user.uid));
   }
 
-  Future<void> signOut() => client.auth.signOut();
+  Future<void> signOut() => FirebaseAuth.instance.signOut();
 
   Future<String?> resolveRole(String userId) async {
-    final row = await client.from('profiles').select('role').eq('id', userId).maybeSingle();
-    if (row != null) return row['role']?.toString().toLowerCase();
-
-    final phone = client.auth.currentUser?.phone;
-    if (phone == null || phone.isEmpty) return null;
-    final digits = phone.replaceAll(RegExp(r'\D'), '');
-    final local = digits.length > 10 ? digits.substring(digits.length - 10) : digits;
-    final techRows = await client.from('technicians').select('id,name,mobile,status').eq('mobile', local).limit(1);
-    if (techRows.isEmpty) return null;
-    final tech = Map<String,dynamic>.from(techRows.first);
-    await client.from('profiles').insert({'id': userId, 'full_name': tech['name'], 'phone': phone, 'role': 'technician'});
-    return 'technician';
+    try {
+      final profile = await _api.me();
+      return profile['role']?.toString().toLowerCase();
+    } catch (_) {
+      return null;
+    }
   }
 }

@@ -1,19 +1,18 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'firebase_options.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
-import 'config/supabase_config.dart';
 import 'services/auth_service.dart';
 import 'services/admin_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SharedPreferences.getInstance();
-  if (SupabaseConfig.isConfigured) {
-    await Supabase.initialize(url: SupabaseConfig.url, publishableKey: SupabaseConfig.publishableKey);
-  }
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   runApp(const AdminApp());
 }
 
@@ -74,7 +73,7 @@ class AdminApp extends StatelessWidget {
         ),
       ),
     ),
-    home: SupabaseConfig.isConfigured ? const AdminSessionGate() : const Scaffold(body: Center(child: Text('Supabase is not configured.'))),
+    home: const AdminSessionGate(),
   );
 }
 
@@ -88,13 +87,12 @@ class _AdminSessionGateState extends State<AdminSessionGate>{
   @override void initState(){super.initState();_check();}
   Future<void> _check()async{
     if(mounted)setState((){loading=true;error=null;});
-    final client=Supabase.instance.client;
-    final session=client.auth.currentSession;
-    if(session==null){if(mounted)setState(()=>loading=false);return;}
+    final user=FirebaseAuth.instance.currentUser;
+    if(user==null){if(mounted)setState(()=>loading=false);return;}
     try{
-      final role=await AuthService(client).resolveRole(session.user.id);
+      final role=await AuthService().resolveRole(user.uid);
       if(role!='admin'){
-        await client.auth.signOut();
+        await FirebaseAuth.instance.signOut();
         if(mounted)setState((){loading=false;allowed=false;error='This login is not registered as an Admin account.';});
         return;
       }
@@ -118,12 +116,12 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
   final mobile = TextEditingController(), otp = TextEditingController();
   bool sent=false,busy=false;
   String phone() { var p=mobile.text.trim(); if(p.startsWith('0'))p='+91'+p.substring(1); if(!p.startsWith('+'))p='+91'+p; return p; }
-  Future<void> send() async { setState(()=>busy=true); try { await AuthService(Supabase.instance.client).sendOtp(phone()); if(mounted)setState(()=>sent=true); } catch(e) { if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString()))); } finally { if(mounted)setState(()=>busy=false); } }
+  Future<void> send() async { setState(()=>busy=true); try { await AuthService().sendOtp(phone()); if(mounted)setState(()=>sent=true); } catch(e) { if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString()))); } finally { if(mounted)setState(()=>busy=false); } }
   Future<void> verify() async { setState(()=>busy=true); try {
-    final r=await AuthService(Supabase.instance.client).verifyOtp(identifier:phone(),token:otp.text);
+    final r=await AuthService().verifyOtp(identifier:phone(),token:otp.text,expectedRole:'admin');
     if(r.user==null)throw Exception('OTP verification failed.');
-    final role=await AuthService(Supabase.instance.client).resolveRole(r.user!.id);
-    if(role!='admin'){await Supabase.instance.client.auth.signOut();throw Exception('This account is not an Admin account.');}
+    final role=await AuthService().resolveRole(r.user!.id);
+    if(role!='admin'){await FirebaseAuth.instance.signOut();throw Exception('This account is not an Admin account.');}
     if(mounted)Navigator.pushAndRemoveUntil(context,MaterialPageRoute(builder:(_)=>const AdminHomePage()),(_)=>false);
   } catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));} finally {if(mounted)setState(()=>busy=false);}
   }
@@ -144,7 +142,7 @@ class AdminAmcRenewalsPage extends StatefulWidget {
   @override State<AdminAmcRenewalsPage> createState()=>_AdminAmcRenewalsPageState();
 }
 class _AdminAmcRenewalsPageState extends State<AdminAmcRenewalsPage>{
-  final service=AdminService(Supabase.instance.client); List<Map<String,dynamic>> items=[]; bool loading=true; Timer? timer;
+  final service=AdminService(); List<Map<String,dynamic>> items=[]; bool loading=true; Timer? timer;
   @override void initState(){super.initState();load();timer=Timer.periodic(const Duration(seconds:10),(_)=>load());}
   @override void dispose(){timer?.cancel();super.dispose();}
   Future<void> load()async{try{items=await service.amcRenewalRequests();}catch(_){items=[];}if(mounted)setState(()=>loading=false);}
@@ -180,12 +178,12 @@ class _AdminAmcRenewalsPageState extends State<AdminAmcRenewalsPage>{
 }
 class AdminHomePage extends StatefulWidget { const AdminHomePage({super.key}); @override State<AdminHomePage> createState()=>_AdminHomePageState(); }
 class _AdminHomePageState extends State<AdminHomePage> {
-  final service=AdminService(Supabase.instance.client);
+  final service=AdminService();
   Map<String,dynamic>? summary; List<Map<String,dynamic>> complaints=[]; List<Map<String,dynamic>> technicians=[]; int tab=0; bool loading=true; Timer? _timer;
   @override void initState(){super.initState();load();_timer=Timer.periodic(const Duration(seconds:10),(_)=>load());}
   @override void dispose(){_timer?.cancel();super.dispose();}
   Future<void> load() async { try { final s=await service.summary(); final c=await service.complaints(); final t=await service.technicians(); if(mounted)setState(() { summary=s; complaints=c; technicians=t; loading=false; }); } catch(e){if(mounted)setState(()=>loading=false);}}
-  Future<void> logout() async {await Supabase.instance.client.auth.signOut();if(mounted)Navigator.pushAndRemoveUntil(context,MaterialPageRoute(builder:(_)=>const AdminLoginPage()),(_)=>false);}
+  Future<void> logout() async {await FirebaseAuth.instance.signOut();if(mounted)Navigator.pushAndRemoveUntil(context,MaterialPageRoute(builder:(_)=>const AdminLoginPage()),(_)=>false);}
   @override Widget build(BuildContext context)=>Scaffold(
     appBar:AppBar(title:const Text('Admin Dashboard',style:TextStyle(fontWeight:FontWeight.w800)),actions:[IconButton(onPressed:load,icon:const Icon(Icons.refresh)),PopupMenuButton<String>(onSelected:(v){if(v=='logout')logout();},itemBuilder:(_)=>const[PopupMenuItem(value:'logout',child:Text('Logout'))])]),
     body:loading?const Center(child:CircularProgressIndicator()):RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(16),children:[
@@ -226,7 +224,7 @@ class AdminComplaintSheet extends StatefulWidget {
   @override State<AdminComplaintSheet> createState()=>_AdminComplaintSheetState();
 }
 class _AdminComplaintSheetState extends State<AdminComplaintSheet>{
-  final service=AdminService(Supabase.instance.client); String? techId; DateTime? visitAt; final note=TextEditingController(); bool busy=false;
+  final service=AdminService(); String? techId; DateTime? visitAt; final note=TextEditingController(); bool busy=false;
   @override void initState(){super.initState();techId=widget.complaint['technician_id']?.toString(); final v=widget.complaint['scheduled_visit_at']; if(v!=null)visitAt=DateTime.tryParse(v.toString())?.toLocal();}
   Future<void> save() async {if(techId==null||techId!.isEmpty){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Select a technician.')));return;}setState(()=>busy=true);try{await service.assignComplaint(widget.complaint['id'].toString(),techId!,visitAt,note:note.text);if(mounted){Navigator.pop(context);widget.onChanged();ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Technician assigned.')));}}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}finally{if(mounted)setState(()=>busy=false);}}
   @override Widget build(BuildContext context)=>Padding(padding:EdgeInsets.only(bottom:MediaQuery.of(context).viewInsets.bottom),child:ListView(shrinkWrap:true,padding:const EdgeInsets.all(18),children:[
@@ -246,14 +244,98 @@ class _ComplaintsPageState extends State<ComplaintsPage>{String status='All';Lis
 @override void initState(){super.initState();load();}Future<void>load()async{try{final r=await widget.service.complaints(status:status);final t=await widget.service.technicians();if(mounted)setState((){rows=r;techs=t;loading=false;});}catch(_){if(mounted)setState(()=>loading=false);}}
 @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Complaints')),body:Column(children:[SingleChildScrollView(scrollDirection:Axis.horizontal,padding:const EdgeInsets.all(12),child:Row(children:tabs.map((s)=>Padding(padding:const EdgeInsets.only(right:8),child:ChoiceChip(label:Text(s),selected:status==s,onSelected:(_){setState(()=>status=s);load();}))).toList())),Expanded(child:loading?const Center(child:CircularProgressIndicator()):RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.fromLTRB(12,0,12,18),children:rows.map((c)=>AdminComplaintTile(complaint:c,technicians:techs,onChanged:load)).toList()))) ]));}
 
-class PaymentsPage extends StatefulWidget { final AdminService service; const PaymentsPage({super.key,required this.service}); @override State<PaymentsPage> createState()=>_PaymentsPageState(); }
-class _PaymentsPageState extends State<PaymentsPage>{ String status='All'; List<Map<String,dynamic>> rows=[]; bool loading=true; Timer? _timer; final tabs=['All','pending','approved','rejected']; @override void initState(){super.initState();load();_timer=Timer.periodic(const Duration(seconds:10),(_)=>load());} @override void dispose(){_timer?.cancel();super.dispose();} Future<void>load()async{try{rows=await widget.service.payments(status:status);if(mounted)setState(()=>loading=false);}catch(e){if(mounted){setState(()=>loading=false);ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}}} Future<void>update(String id,String s)async{try{await widget.service.updatePayment(id,s);await load();if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Payment '+s+'.')));}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}} @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Payments')),body:Column(children:[SingleChildScrollView(scrollDirection:Axis.horizontal,padding:const EdgeInsets.all(12),child:Row(children:tabs.map((s)=>Padding(padding:const EdgeInsets.only(right:8),child:ChoiceChip(label:Text(s),selected:status==s,onSelected:(_){setState(()=>status=s);load();}))).toList())),Expanded(child:loading?const Center(child:CircularProgressIndicator()):RefreshIndicator(onRefresh:load,child:ListView.builder(padding:const EdgeInsets.fromLTRB(12,0,12,18),itemCount:rows.length,itemBuilder:(_,i){final p=rows[i];final st=(p['payment_status']??p['status']??'pending').toString();final amount=p['amount']??0;return Card(margin:const EdgeInsets.only(bottom:10),child:ListTile(leading:const CircleAvatar(child:Icon(Icons.currency_rupee)),title:Text('₹'+amount.toString(),style:const TextStyle(fontWeight:FontWeight.w800)),subtitle:Text(((p['ticket_no']??'No Ticket').toString()+' • '+(p['customer_name']??'Customer').toString())+'\\n'+(p['mode']??'-').toString()+' • UTR/Ref: '+(p['reference_no']??'-').toString()+'\\n'+(p['payment_date']??'').toString()),isThreeLine:true,trailing:st.toLowerCase()=='pending'?Row(mainAxisSize:MainAxisSize.min,children:[IconButton(onPressed:()=>update(p['id'].toString(),'rejected'),icon:const Icon(Icons.close)),IconButton(onPressed:()=>update(p['id'].toString(),'approved'),icon:const Icon(Icons.check))]):Chip(label:Text(st)),));}))) ])); }
+class PaymentsPage extends StatefulWidget {
+  final AdminService service;
+  const PaymentsPage({super.key, required this.service});
+  @override State<PaymentsPage> createState() => _PaymentsPageState();
+}
+class _PaymentsPageState extends State<PaymentsPage> {
+  String status = 'All';
+  List<Map<String,dynamic>> rows = [];
+  bool loading = true;
+  Timer? _timer;
+  final tabs = const ['All','Pending OTP','Pending Verification','confirmed','approved','rejected'];
+  @override void initState() { super.initState(); load(); _timer = Timer.periodic(const Duration(seconds: 10), (_) => load()); }
+  @override void dispose() { _timer?.cancel(); super.dispose(); }
+  Future<void> load() async {
+    try {
+      final data = await widget.service.payments(status: status);
+      if (mounted) setState(() { rows = data; loading = false; });
+    } catch (e) {
+      if (mounted) { setState(() => loading = false); ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString()))); }
+    }
+  }
+  Future<void> update(String id, String next) async {
+    try {
+      await widget.service.updatePayment(id, next);
+      await load();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Payment ' + next + '.')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
+  @override Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Payments')),
+    body: Column(children: [
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.all(12),
+        child: Row(children: tabs.map((s) => Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: ChoiceChip(label: Text(s == 'All' ? s : s[0].toUpperCase() + s.substring(1)), selected: status == s,
+            onSelected: (_) { setState(() { status = s; loading = true; }); load(); }),
+        )).toList()),
+      ),
+      Expanded(child: loading ? const Center(child: CircularProgressIndicator()) : RefreshIndicator(
+        onRefresh: load,
+        child: rows.isEmpty
+          ? ListView(children: const [SizedBox(height: 100), Center(child: Text('No payments in this category.'))])
+          : ListView.builder(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 18),
+            itemCount: rows.length,
+            itemBuilder: (_, i) {
+              final p = rows[i];
+              final st = (p['payment_status'] ?? p['status'] ?? 'Pending').toString();
+              final normalized = st.toLowerCase();
+              final mode = (p['mode'] ?? '-').toString();
+              final isTechnicianCash = mode.toLowerCase() == 'cash' && (p['source'] ?? '').toString() == 'technician';
+              final isPending = normalized.startsWith('pending');
+              final canApprove = isPending && !isTechnicianCash;
+              final amount = p['amount'] ?? 0;
+              final detail = [
+                (p['ticket_no'] ?? 'No Ticket').toString(),
+                (p['customer_name'] ?? 'Customer').toString(),
+                mode + ' • Ref: ' + (p['reference_no'] ?? '-').toString(),
+                (p['payment_date'] ?? '').toString(),
+                if (isTechnicianCash && normalized == 'pending otp') 'Customer OTP verification required before approval.',
+              ].where((x) => x.isNotEmpty).join('\n');
+              return Card(
+                margin: const EdgeInsets.only(bottom: 10),
+                child: ListTile(
+                  leading: const CircleAvatar(child: Icon(Icons.currency_rupee)),
+                  title: Text('₹' + amount.toString(), style: const TextStyle(fontWeight: FontWeight.w800)),
+                  subtitle: Text(detail),
+                  isThreeLine: true,
+                  trailing: isPending
+                    ? Row(mainAxisSize: MainAxisSize.min, children: [
+                        if (canApprove) IconButton(tooltip: 'Approve UPI payment', onPressed: () => update(p['id'].toString(), 'approved'), icon: const Icon(Icons.check_circle_outline)),
+                        IconButton(tooltip: 'Reject payment', onPressed: () => update(p['id'].toString(), 'rejected'), icon: const Icon(Icons.cancel_outlined)),
+                      ])
+                    : Chip(label: Text(st)),
+                ),
+              );
+            },
+          ),
+      )),
+    ]),
+  );
+}
 
 class ReportsPage extends StatefulWidget{final AdminService service;const ReportsPage({super.key,required this.service});@override State<ReportsPage> createState()=>_ReportsPageState();}
 class _ReportsPageState extends State<ReportsPage>{bool loading=true;List<Map<String,dynamic>> complaints=[],payments=[],visits=[],technicians=[];
 @override void initState(){super.initState();load();}Future<void>load()async{try{final r=await Future.wait([widget.service.reportComplaints(),widget.service.reportPayments(),widget.service.reportVisits(),widget.service.reportTechnicians()]);if(mounted)setState((){complaints=r[0] as List<Map<String,dynamic>>;payments=r[1] as List<Map<String,dynamic>>;visits=r[2] as List<Map<String,dynamic>>;technicians=r[3] as List<Map<String,dynamic>>;loading=false;});}catch(e){if(mounted){setState(()=>loading=false);ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}}}
-double get collected=>payments.fold(0.0,(s,p){final st=(p['payment_status']??p['status']??'').toString().toLowerCase();final a=double.tryParse((p['amount']??0).toString())??0;return s+(['approved','paid','completed'].contains(st)?a:0);});
-double get pending=>payments.fold(0.0,(s,p){final st=(p['payment_status']??p['status']??'').toString().toLowerCase();final a=double.tryParse((p['amount']??0).toString())??0;return s+(st=='pending'?a:0);});
+double get collected=>payments.fold(0.0,(s,p){final st=(p['payment_status']??p['status']??'').toString().toLowerCase();final a=double.tryParse((p['amount']??0).toString())??0;return s+(['approved','paid','completed','confirmed'].contains(st)?a:0);});
+double get pending=>payments.fold(0.0,(s,p){final st=(p['payment_status']??p['status']??'').toString().toLowerCase();final a=double.tryParse((p['amount']??0).toString())??0;return s+(st.startsWith('pending')?a:0);});
 int countStatus(String s)=>complaints.where((c)=>(c['status']??'').toString()==s).length;
 Map<String,int> get serviceBreakdown{final m=<String,int>{};for(final c in complaints){final k=(c['service_type']??c['category']??'Other').toString();m[k]=(m[k]??0)+1;}return m;}
 Map<String,int> get techCompleted{final m=<String,int>{};for(final v in visits){if(v['completed_at']!=null){final k=(v['technician_id']??'Unknown').toString();m[k]=(m[k]??0)+1;}}return m;}

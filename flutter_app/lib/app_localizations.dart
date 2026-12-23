@@ -9,7 +9,7 @@ class AppText {
     'Connected to Unique Market Service backend.':'Unique Market Service बॅकएंडशी कनेक्टेड.',
     'Complaints':'तक्रारी','Raise and track service complaints':'तक्रार नोंदवा आणि ट्रॅक करा','Payments':'पेमेंट्स','View payment and UTR status':'पेमेंट आणि UTR स्टेटस पहा','Profile':'प्रोफाइल','View your account details':'तुमचे अकाउंट तपशील पहा',
     'Logout':'साइन आउट','English':'English','Marathi':'मराठी','Language':'भाषा',
-    'Supabase is not configured.':'Supabase कॉन्फिगर केलेले नाही.'
+    'Cloudflare service is unavailable.':'Cloudflare सेवा उपलब्ध नाही.'
   };
 
   static String of(BuildContext context, String english) {

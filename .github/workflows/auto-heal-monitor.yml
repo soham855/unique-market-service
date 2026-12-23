@@ -10,6 +10,11 @@ on:
       - "Workspace Reminder Android"
     types: [completed]
   workflow_dispatch:
+    inputs:
+      workflow_run_id:
+        description: "Failed GitHub Actions run ID to diagnose"
+        required: true
+        type: string
 
 permissions:
   actions: read
@@ -24,9 +29,10 @@ jobs:
       - name: Download failed run logs
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.workflow_run_id }}
         run: |
           set -euo pipefail
+          if [[ ! "$RUN_ID" =~ ^[0-9]+$ ]]; then echo "A numeric workflow_run_id is required."; exit 1; fi
           mkdir -p auto-heal
           curl -fsSL \
             -H "Authorization: Bearer $GH_TOKEN" \
@@ -40,10 +46,12 @@ jobs:
       - name: Create diagnostic issue
         env:
           GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.workflow_run_id }}
+          RUN_URL: ${{ github.event.workflow_run.html_url || format('https://github.com/{0}/actions/runs/{1}', github.repository, inputs.workflow_run_id) }}
+          RUN_NAME: ${{ github.event.workflow_run.name || 'manually selected run' }}
         run: |
           set -euo pipefail
-          RUN_URL="${{ github.event.workflow_run.html_url }}"
-          TITLE="Auto-Heal: failed deployment/workflow ${{ github.event.workflow_run.name }}"
+          TITLE="Auto-Heal: failed deployment/workflow $RUN_NAME"
           BODY="$(cat auto-heal/error.log)"
           gh issue create \
             --repo "${{ github.repository }}" \
