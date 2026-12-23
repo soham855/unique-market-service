@@ -27,6 +27,8 @@ const WA_API_SECRET = String(process.env.WA_API_SECRET || '')
 const KAPSO_WEBHOOK_SECRET = String(process.env.KAPSO_WEBHOOK_SECRET || '')
 const SUPABASE_URL = String(process.env.SUPABASE_URL || 'https://tfscvycomllamoubtlcf.supabase.co')
 const SUPABASE_SERVICE_ROLE_KEY = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '')
+const CLOUDFLARE_API_URL = String(process.env.CLOUDFLARE_API_URL || 'https://unique-market-api.uniquemarket-amc.workers.dev').replace(/\/$/, '')
+const WHATSAPP_SERVICE_TOKEN = String(process.env.WHATSAPP_SERVICE_TOKEN || '')
 const WA_GROUP_JID = String(process.env.WA_GROUP_JID || '').trim()
 const BANK_AMC_EMAIL_ENABLED = String(process.env.BANK_AMC_EMAIL_ENABLED || '').toLowerCase() === 'true'
 const BANK_AMC_EMAIL_VERIFIED = String(process.env.BANK_AMC_EMAIL_VERIFIED || '').toLowerCase() === 'true'
@@ -34,7 +36,6 @@ const BANK_AMC_RESEND_API_KEY = String(process.env.BANK_AMC_RESEND_API_KEY || ''
 const BANK_AMC_EMAIL_FROM = String(process.env.BANK_AMC_EMAIL_FROM || '').trim()
 const EVENT_POLL_MS = Number(process.env.WA_EVENT_POLL_MS || 5000)
 const logger = pino({ level: process.env.WA_LOG_LEVEL || 'silent' })
-let authSyncTimer = null
 let authSyncInFlight = null
 const app = express()
 
@@ -91,9 +92,11 @@ app.post('/api/quote-submit', async (req, res) => {
 })
 
 
-const supabase = SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY
-  ? createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
-  : null
+const supabase = WHATSAPP_SERVICE_TOKEN.length >= 32
+  ? { cloudflare: true }
+  : (SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY
+      ? createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
+      : null)
 
 let sock = null
 let status = 'starting'
@@ -351,6 +354,10 @@ async function handleBroadcastControlMessage(controlJid, text, mediaInfo = null)
 async function findOrCreateWhatsAppCustomer(phone, name, location) {
   const mobile = String(phone || '').replace(/\D/g, '')
   if (!mobile || !supabase) return null
+  if (WHATSAPP_SERVICE_TOKEN.length >= 32) {
+    const result = await cloudflareBotRequest('find_or_create_customer', { phone: mobile, name, location })
+    return result.data || null
+  }
 
   const existing = await supabaseRestRequest('/customers?select=id,name,mobile,company_name,address&mobile=eq.' + encodeURIComponent(mobile) + '&limit=1')
   if (Array.isArray(existing) && existing[0]?.id) {
@@ -379,8 +386,21 @@ async function findOrCreateWhatsAppCustomer(phone, name, location) {
 }
 
 async function createWhatsAppComplaint(session, from) {
-  if (!supabase) throw new Error('Supabase event bridge is not configured')
+  if (!supabase) throw new Error('WhatsApp data bridge is not configured')
   const phone = String(from || '').replace(/\D/g, '')
+  if (WHATSAPP_SERVICE_TOKEN.length >= 32) {
+    const result = await cloudflareBotRequest('create_complaint', {
+      phone, name: session.name, location: session.location, company_name: session.company_name,
+      problem: session.problem, priority: session.priority || 'normal',
+      latitude: session.latitude ?? null, longitude: session.longitude ?? null
+    })
+    const data = result.data || {}
+    return {
+      complaint: { id: data.id, ticket_no: data.ticket_no, status: data.status },
+      customer: { id: data.customer_id, name: session.name, mobile: phone },
+      ticket: data.ticket_no
+    }
+  }
   const customer = await findOrCreateWhatsAppCustomer(phone, session.name, session.location)
   const payload = {
     customer_id: customer?.id || null,
@@ -410,8 +430,18 @@ async function createWhatsAppComplaint(session, from) {
 
 
 async function createWhatsAppQuoteLead(session, from) {
-  if (!supabase) throw new Error('Supabase event bridge is not configured')
+  if (!supabase) throw new Error('WhatsApp data bridge is not configured')
   const phone = String(from || '').replace(/\\D/g, '')
+  if (WHATSAPP_SERVICE_TOKEN.length >= 32) {
+    const result = await cloudflareBotRequest('create_quote_lead', {
+      phone, name: session.name, company_name: session.company_name, location: session.location,
+      dome_2mp_qty: session.dome_2mp_qty, bullet_2mp_qty: session.bullet_2mp_qty,
+      nvr_channel: session.nvr_channel, hdd: session.hdd, power_supply: session.power_supply,
+      cable_90m_bundles: session.cable_90m_bundles, router: session.router
+    })
+    if (!result.data?.id) throw new Error('Quote lead was not saved')
+    return result.data
+  }
   const totalCameras = Number(session.dome_2mp_qty || 0) + Number(session.bullet_2mp_qty || 0)
   const payload = {
     phone,
@@ -451,29 +481,55 @@ function clearComplaintSession(jid) {
 
 fs.mkdirSync(AUTH_DIR, { recursive: true })
 
+async function cloudflareBotRequest(action, extra = {}) {
+  if (!WHATSAPP_SERVICE_TOKEN || WHATSAPP_SERVICE_TOKEN.length < 32) {
+    throw new Error('Cloudflare WhatsApp service token is not configured')
+  }
+  const response = await fetch(CLOUDFLARE_API_URL + '/_internal/whatsapp', {
+    method: 'POST',
+    headers: {
+      'X-WhatsApp-Service-Token': WHATSAPP_SERVICE_TOKEN,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ action, holder_id: INSTANCE_ID, ttl_seconds: WHATSAPP_LEASE_TTL_SECONDS, ...extra })
+  })
+  const payload = await response.json().catch(() => ({}))
+  if (!response.ok || payload?.ok === false) {
+    throw new Error('Cloudflare WhatsApp API ' + response.status + ': ' + String(payload?.error || 'request failed'))
+  }
+  return payload
+}
+
 async function acquireWhatsAppLease() {
-  if (!SUPABASE_SERVICE_ROLE_KEY) return true
+  if (!SUPABASE_SERVICE_ROLE_KEY && !WHATSAPP_SERVICE_TOKEN) return true
   try {
-    const result = await supabase.rpc('acquire_whatsapp_bot_lease', {
-      p_holder_id: INSTANCE_ID,
-      p_ttl_seconds: WHATSAPP_LEASE_TTL_SECONDS    })
-    if (result.error) throw result.error
-    whatsappLeaseHeld = result.data === true
+    const useCloudflare = Boolean(WHATSAPP_SERVICE_TOKEN && WHATSAPP_SERVICE_TOKEN.length >= 32)
+    const result = useCloudflare
+      ? await cloudflareBotRequest('lease_acquire')
+      : await supabase.rpc('acquire_whatsapp_bot_lease', {
+          p_holder_id: INSTANCE_ID,
+          p_ttl_seconds: WHATSAPP_LEASE_TTL_SECONDS
+        })
+    if (!useCloudflare && result.error) throw result.error
+    whatsappLeaseHeld = useCloudflare ? result.acquired === true : result.data === true
     if (!whatsappLeaseHeld) {
       console.log('WhatsApp singleton lease is held by another instance; this instance will not connect.')
       return false
     }
-    console.log('WhatsApp singleton lease acquired:', INSTANCE_ID)
+    console.log('WhatsApp singleton lease acquired:', INSTANCE_ID, useCloudflare ? '(Cloudflare D1)' : '(Supabase)')
     clearInterval(whatsappLeaseRenewTimer)
     whatsappLeaseRenewTimer = setInterval(async () => {
       if (!whatsappLeaseHeld) return
       try {
-        const renewed = await supabase.rpc('renew_whatsapp_bot_lease', {
-          p_holder_id: INSTANCE_ID,
-          p_ttl_seconds: WHATSAPP_LEASE_TTL_SECONDS
-        })
-        if (renewed.error) throw renewed.error
-        if (renewed.data !== true) {
+        const renewed = useCloudflare
+          ? await cloudflareBotRequest('lease_renew')
+          : await supabase.rpc('renew_whatsapp_bot_lease', {
+              p_holder_id: INSTANCE_ID,
+              p_ttl_seconds: WHATSAPP_LEASE_TTL_SECONDS
+            })
+        if (!useCloudflare && renewed.error) throw renewed.error
+        const stillHeld = useCloudflare ? renewed.renewed === true : renewed.data === true
+        if (!stillHeld) {
           whatsappLeaseHeld = false
           clearInterval(whatsappLeaseRenewTimer)
           console.error('WhatsApp singleton lease lost; closing socket to prevent a second session.')
@@ -496,79 +552,22 @@ async function acquireWhatsAppLease() {
 async function releaseWhatsAppLease() {
   clearInterval(whatsappLeaseRenewTimer)
   whatsappLeaseRenewTimer = null
-  if (!whatsappLeaseHeld || !SUPABASE_SERVICE_ROLE_KEY) return
+  if (!whatsappLeaseHeld) return
   try {
-    await supabase.rpc('release_whatsapp_bot_lease', { p_holder_id: INSTANCE_ID })
-    console.log('WhatsApp singleton lease released')
+    if (WHATSAPP_SERVICE_TOKEN && WHATSAPP_SERVICE_TOKEN.length >= 32) {
+      await cloudflareBotRequest('lease_release')
+      console.log('WhatsApp singleton lease released (Cloudflare D1)')
+    } else if (SUPABASE_SERVICE_ROLE_KEY) {
+      await supabase.rpc('release_whatsapp_bot_lease', { p_holder_id: INSTANCE_ID })
+      console.log('WhatsApp singleton lease released (Supabase)')
+    }
   } catch (err) {
-    console.error('WhatsApp singleton lease release failed:', String(err?.message || err))  } finally {
+    console.error('WhatsApp singleton lease release failed:', String(err?.message || err))
+  } finally {
     whatsappLeaseHeld = false
   }
 }
 
-async function restoreAuthFromSupabase() {
-  if (!SUPABASE_SERVICE_ROLE_KEY) return false
-  try {
-    const rows = await supabaseRestRequest('/whatsapp_auth_sessions?select=file_name,data&order=file_name.asc')
-    if (!Array.isArray(rows) || !rows.length) return false
-    for (const row of rows) {
-      if (!row?.file_name || typeof row.data !== 'string') continue
-      const safeName = path.basename(row.file_name)
-      if (safeName !== row.file_name) continue
-      fs.writeFileSync(path.join(AUTH_DIR, safeName), Buffer.from(row.data, 'base64'))
-    }
-    console.log(`WhatsApp auth restored from Supabase: ${rows.length} file(s)`)
-    return true
-  } catch (err) {
-    console.error('WhatsApp auth restore failed:', String(err?.message || err))
-    return false
-  }
-}
-
-const syncedAuthFileHashes = new Map()
-
-async function syncAuthToSupabase() {
-  if (!SUPABASE_SERVICE_ROLE_KEY) return
-  if (authSyncInFlight) return authSyncInFlight
-  authSyncInFlight = (async () => {
-    const files = fs.readdirSync(AUTH_DIR, { withFileTypes: true })
-      .filter(entry => entry.isFile())
-      .map(entry => entry.name)
-    if (!files.length) throw new Error('WhatsApp auth directory is empty; refusing to overwrite persisted auth')
-    let synced = 0
-    for (const fileName of files) {
-      let data
-      try {
-        data = fs.readFileSync(path.join(AUTH_DIR, fileName)).toString('base64')
-      } catch (err) {
-        if (err?.code === 'ENOENT') {
-          console.warn('WhatsApp auth file changed during sync; will retry:', fileName)
-          continue
-        }
-        throw err
-      }
-      const contentHash = crypto.createHash('sha256').update(data).digest('hex')
-      if (syncedAuthFileHashes.get(fileName) === contentHash) continue
-      await supabaseRestRequest('/whatsapp_auth_sessions?on_conflict=file_name', {
-        method: 'POST',
-        headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-        body: JSON.stringify({ file_name: fileName, data, updated_at: new Date().toISOString() })
-      })
-      syncedAuthFileHashes.set(fileName, contentHash)
-      synced += 1
-    }
-    if (synced > 0) console.log(`WhatsApp auth synced to Supabase: ${synced}/${files.length} file(s)`)
-  })().catch(err => {
-    console.error('WhatsApp auth sync failed:', String(err?.message || err))
-    throw err
-  }).finally(() => { authSyncInFlight = null })
-  return authSyncInFlight
-}
-
-function scheduleAuthSync() {
-  clearTimeout(authSyncTimer)
-  authSyncTimer = setTimeout(() => syncAuthToSupabase().catch(() => {}), 1500)
-}
 
 function authorized(req) {
   return Boolean(WA_API_SECRET) && req.get('x-wa-api-key') === WA_API_SECRET
@@ -863,8 +862,31 @@ function describeSupabaseError(error) {
 }
 
 async function supabaseRestRequest(pathname, options = {}) {
-  if (!SUPABASE_SERVICE_ROLE_KEY) throw new Error('Supabase service role key is not configured')
-  const baseUrl = 'https://tfscvycomllamoubtlcf.supabase.co/rest/v1'
+  if (WHATSAPP_SERVICE_TOKEN.length >= 32) {
+    const response = await fetch(CLOUDFLARE_API_URL + '/_internal/whatsapp', {
+      method: 'POST',
+      headers: {
+        'X-WhatsApp-Service-Token': WHATSAPP_SERVICE_TOKEN,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        action: 'rest',
+        path: pathname,
+        method: options.method || 'GET',
+        prefer: options.headers?.Prefer || options.headers?.prefer || '',
+        body: options.body ? JSON.parse(options.body) : undefined
+      })
+    })
+    const raw = await response.text()
+    let payload = null
+    try { payload = raw ? JSON.parse(raw) : null } catch {}
+    if (!response.ok || payload?.ok === false) {
+      throw new Error('Cloudflare D1 REST ' + response.status + ': ' + String(payload?.error || raw.slice(0, 500)))
+    }
+    return payload
+  }
+  if (!SUPABASE_SERVICE_ROLE_KEY) throw new Error('Cloudflare WhatsApp token or Supabase fallback key is not configured')
+  const baseUrl = SUPABASE_URL.replace(/\/$/, '') + '/rest/v1'
   const response = await fetch(baseUrl + pathname, {
     ...options,
     headers: {
@@ -877,15 +899,12 @@ async function supabaseRestRequest(pathname, options = {}) {
   const raw = await response.text()
   let body = null
   try { body = raw ? JSON.parse(raw) : null } catch {}
-  if (!response.ok) {
-    const detail = body ? JSON.stringify(body) : raw.slice(0, 500)
-    throw new Error(`Supabase REST ${response.status}: ${detail}`)
-  }
+  if (!response.ok) throw new Error(`Supabase REST ${response.status}: ${body ? JSON.stringify(body) : raw.slice(0, 500)}`)
   return body
 }
 
 async function processNotificationEvents() {
-  if (!SUPABASE_SERVICE_ROLE_KEY || status !== 'connected' || !sock) return
+  if (!supabase || status !== 'connected' || !sock) return
   if (eventProcessingInFlight) return eventProcessingInFlight
   eventProcessingInFlight = (async () => {
   try {
@@ -1006,7 +1025,7 @@ function formatVisitReminderTime(value) {
 }
 
 async function processVisitReminders() {
-  if (!SUPABASE_SERVICE_ROLE_KEY || status !== 'connected' || !sock) return
+  if (!supabase || status !== 'connected' || !sock) return
   if (visitReminderProcessingInFlight) return visitReminderProcessingInFlight
 
   visitReminderProcessingInFlight = (async () => {
@@ -1144,7 +1163,7 @@ let businessReminderPollerStarted = false
 let businessReminderProcessingInFlight = null
 
 async function processBusinessReminders() {
-  if (!SUPABASE_SERVICE_ROLE_KEY || status !== 'connected' || !sock) return
+  if (!supabase || status !== 'connected' || !sock) return
   if (businessReminderProcessingInFlight) return businessReminderProcessingInFlight
 
   businessReminderProcessingInFlight = (async () => {
@@ -1282,7 +1301,7 @@ async function sendBankAmcEmail(to, subject, text) {
 async function processBankAmcReminders() {
   // Keep Bank AMC reminders paused unless explicitly enabled after permissions and delivery are verified.
   if (String(process.env.BANK_AMC_REMINDERS_ENABLED || 'false').toLowerCase() !== 'true') return
-  if(!SUPABASE_SERVICE_ROLE_KEY)return
+  if(!supabase)return
   if(bankAmcReminderProcessingInFlight)return bankAmcReminderProcessingInFlight
   bankAmcReminderProcessingInFlight=(async()=>{
     const windows=[
@@ -1726,7 +1745,7 @@ async function startWhatsApp() {
     setTimeout(() => startWhatsApp().catch(err => console.error('WhatsApp singleton retry failed:', err)), 10000)
     return
   }
-  await restoreAuthFromSupabase()
+  // Local WA_AUTH_DIR is authoritative; no remote auth restore.
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR)
   pairingReady = false
   pairingRequestInFlight = null
@@ -1749,7 +1768,6 @@ async function startWhatsApp() {
     console.log('WhatsApp credentials updated')
     saveCredsPromise = Promise.resolve()
       .then(() => saveCreds())
-      .then(() => syncAuthToSupabase())
       .catch(err => {
         console.error('WhatsApp credential save/sync failed:', String(err?.message || err))
         throw err
@@ -2138,7 +2156,6 @@ const active = complaintSessions.get(conversationKey); const quote = quoteSessio
     }
     if (connection === 'open') {
       status = 'connected'; lastQr = null; pairingCode = null; reconnecting = false
-      syncAuthToSupabase().catch(err => console.error('WhatsApp auth sync after open failed:', String(err?.message || err)))
       startEventPoller()
       startVisitReminderPoller()
       startBusinessReminderPoller()
@@ -2225,4 +2242,4 @@ app.get('/pair-public', async (req, res) => {
 
 app.post('/pair', async (req, res) => { if (!authorized(req)) return res.status(401).json({ ok: false, error: 'Unauthorized' }); if (!sock) return res.status(503).json({ ok: false, error: 'WhatsApp socket is not ready' }); if (status === 'connected') return res.json({ ok: true, status: 'connected' }); if (!PHONE_NUMBER) return res.status(400).json({ ok: false, error: 'WhatsApp phone number is not configured' }); try { const deadline = Date.now() + 5000; while (!pairingReady && Date.now() < deadline && sock) await new Promise(resolve => setTimeout(resolve, 250)); if (!pairingReady) return res.status(503).json({ ok: false, error: 'WhatsApp socket is still connecting. Wait 2 seconds and try again.' }); if (pairingRequestInFlight) pairingCode = await pairingRequestInFlight; else { pairingRequestInFlight = sock.requestPairingCode(PHONE_NUMBER); try { pairingCode = await pairingRequestInFlight } finally { pairingRequestInFlight = null } } res.json({ ok: true, status: 'pairing_required', pairingCode }) } catch (err) { console.error('Pairing code request failed:', err); res.status(500).json({ ok: false, error: 'Pairing code request failed', detail: String(err?.message || err) }) } })
 app.post('/send', async (req, res) => { if (!authorized(req)) return res.status(401).json({ ok: false, error: 'Unauthorized' }); const digits = String(req.body?.phone || req.body?.to || '').replace(/\D/g, ''); const text = String(req.body?.message || '').trim(); if (!digits || !text) return res.status(400).json({ ok: false, error: 'phone/to and message are required' }); const jid = recipientJid(digits); if (!jid) return res.status(403).json({ ok: false, error: 'This WhatsApp recipient is blocked' }); try { const result = await sendText(jid, text); res.json({ ok: true, messageId: result?.key?.id || null }) } catch (err) { res.status(500).json({ ok: false, error: String(err?.message || err) }) } })
-app.listen(PORT, '0.0.0.0', () => { console.log(`Unique Market WhatsApp bot listening on port ${PORT}`); if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) console.warn('Supabase event bridge is not configured'); startBankAmcReminderPoller(); (async () => { try { if (String(process.env.WA_BOT_ENABLED || (process.env.RENDER_SERVICE_ID ? 'false' : 'true')).toLowerCase() === 'true') { await startWhatsApp() } else { status = 'standby'; console.log('WhatsApp connection disabled; VPS/Docker is primary. Set WA_BOT_ENABLED=true to enable explicitly.') } } catch (err) { status = 'error'; console.error('WhatsApp startup failed', err) } })() })
+app.listen(PORT, '0.0.0.0', () => { console.log(`Unique Market WhatsApp bot listening on port ${PORT}`); if (WHATSAPP_SERVICE_TOKEN.length < 32) console.warn('Cloudflare WhatsApp API token is not configured; Supabase fallback will be used only if configured'); startBankAmcReminderPoller(); (async () => { try { if (String(process.env.WA_BOT_ENABLED || (process.env.RENDER_SERVICE_ID ? 'false' : 'true')).toLowerCase() === 'true') { await startWhatsApp() } else { status = 'standby'; console.log('WhatsApp connection disabled; VPS/Docker is primary. Set WA_BOT_ENABLED=true to enable explicitly.') } } catch (err) { status = 'error'; console.error('WhatsApp startup failed', err) } })() })

@@ -4,11 +4,14 @@ on:
   push:
     branches:
       - cloudflare/migration-phase-1
+      - cloudflare/baileys-d1-lease
     paths:
       - 'flutter_app/**'
       - 'cloudflare/**'
       - 'whatsapp-bot/**'
       - '.env.openwa.example'
+      - '.env.whatsapp.example'
+      - 'docker-compose.whatsapp.yml'
       - '.github/workflows/cloudflare-migration-validation.yml'
   workflow_dispatch:
 
@@ -26,6 +29,9 @@ jobs:
       - name: Validate OpenWA bridge JavaScript syntax
         working-directory: .
         run: node --check whatsapp-bot/openwa-bridge.mjs
+      - name: Validate Baileys WhatsApp bot JavaScript syntax
+        working-directory: .
+        run: node --check whatsapp-bot/server.mjs
       - name: Run Cloudflare Worker schema contract tests
         working-directory: .
         run: npm run test:cloudflare

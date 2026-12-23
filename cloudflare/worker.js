@@ -128,6 +128,14 @@ async function run(req,env){
    if(c.profile_id)await env.DB.prepare("INSERT INTO notifications (id,user_id,complaint_id,title,message,type,created_at) VALUES (?,?,?,?,?,?,?)").bind(uuid(),c.profile_id,id,"Complaint Registered","Your ticket "+tn+" has been registered successfully.","complaint_update",now).run();
    return out({ok:true,data:{id,ticket_no:tn,status:"New",customer_id:c.id}},201);
   }
+  if(action==="create_quote_lead"){
+   if(!phone||phone.length<10)return err("Valid phone required");
+   const dome=Math.max(0,Math.min(500,Number(b.dome_2mp_qty)||0)),bullet=Math.max(0,Math.min(500,Number(b.bullet_2mp_qty)||0)),total=dome+bullet;
+   if(total<1)return err("At least one camera is required");
+   const id=uuid(),now=new Date().toISOString();
+   await env.DB.prepare("INSERT INTO whatsapp_quote_leads (id,phone,customer_name,company_name,location,dome_2mp_qty,bullet_2mp_qty,nvr_channel,hdd,power_supply,cable_90m_bundles,router,total_cameras,connector_qty,installation_camera_qty,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,phone,String(b.name||"").slice(0,160)||null,String(b.company_name||"").slice(0,200)||null,String(b.location||"").slice(0,1000)||null,dome,bullet,String(b.nvr_channel||"").slice(0,40)||null,String(b.hdd||"").slice(0,40)||null,String(b.power_supply||"").slice(0,40)||null,Math.max(0,Math.min(500,Number(b.cable_90m_bundles)||0)),String(b.router||"").slice(0,80)||null,total,total*3,total,"new",now,now).run();
+   return out({ok:true,data:{id}},201);
+  }
   if(action==="list_pending_events"){
    const cutoff=String(b.cutoff||"");if(!cutoff)return err("Cutoff timestamp required");
    const r=await env.DB.prepare("SELECT id,complaint_id,phone,customer_phone,event_type,message,status,created_at FROM whatsapp_notification_events WHERE status='pending' AND created_at>=? ORDER BY created_at ASC LIMIT 20").bind(cutoff).all();
@@ -139,6 +147,81 @@ async function run(req,env){
    const now=new Date().toISOString();
    await env.DB.prepare("UPDATE whatsapp_notification_events SET status=?,sent_at=?,error_message=? WHERE id=? AND status='pending'").bind(status,status==="sent"?now:null,status==="failed"?String(b.error_message||"").slice(0,500):null,id).run();
    return out({ok:true});
+  }
+  if(action==="lease_acquire"||action==="lease_renew"||action==="lease_release"){
+   const holder=String(b.holder_id||"").slice(0,120),leaseName="baileys-primary",now=new Date(),nowIso=now.toISOString(),ttl=Math.max(30,Math.min(300,Number(b.ttl_seconds)||90)),expires=new Date(now.getTime()+ttl*1000).toISOString();
+   if(!holder||holder.length<8)return err("Valid WhatsApp lease holder id required");
+   if(action==="lease_acquire"){
+    const r=await env.DB.prepare("INSERT INTO whatsapp_bot_leases (lease_name,holder_id,expires_at,updated_at) VALUES (?,?,?,?) ON CONFLICT(lease_name) DO UPDATE SET holder_id=excluded.holder_id,expires_at=excluded.expires_at,updated_at=excluded.updated_at WHERE whatsapp_bot_leases.expires_at<=? OR whatsapp_bot_leases.holder_id=excluded.holder_id").bind(leaseName,holder,expires,nowIso,nowIso).run();
+    return out({ok:true,acquired:!!r.meta?.changes,expires_at:r.meta?.changes?expires:null});
+   }
+   if(action==="lease_renew"){
+    const r=await env.DB.prepare("UPDATE whatsapp_bot_leases SET expires_at=?,updated_at=? WHERE lease_name=? AND holder_id=? AND expires_at>?").bind(expires,nowIso,leaseName,holder,nowIso).run();
+    return out({ok:true,renewed:!!r.meta?.changes,expires_at:r.meta?.changes?expires:null});
+   }
+   const r=await env.DB.prepare("DELETE FROM whatsapp_bot_leases WHERE lease_name=? AND holder_id=?").bind(leaseName,holder).run();
+   return out({ok:true,released:!!r.meta?.changes});
+  }
+  if(action==="rest"){
+   const rawPath=String(b.path||"");
+   if(!rawPath.startsWith("/")||rawPath.length>400||rawPath.includes(".."))return err("Invalid REST path");
+   const url=new URL(rawPath,"https://internal.invalid"),table=url.pathname.slice(1);
+   const allowed=new Set(["whatsapp_broadcast_contacts","customers","complaints","whatsapp_quote_leads","whatsapp_notification_events","profiles","challans","payment_settings","amc","bank_amc_visits","amc_contracts","sites","products","whatsapp_sales_leads","sales_followups","sales_offers","sales_offer_deliveries","technician_kb_articles","technician_sos_alerts","notifications"]);
+   if(!allowed.has(table)||table.includes("/"))return err("Table is not allowed",403);
+   const method=String(b.method||"GET").toUpperCase();
+   if(!["GET","POST","PATCH"].includes(method))return err("REST method is not allowed",405);
+   const info=await env.DB.prepare("PRAGMA table_info("+JSON.stringify(table)+")").all(),cols=new Set((info.results||[]).map(x=>x.name));
+   if(!cols.size)return err("Table schema unavailable",404);
+   const ident=x=>{if(!/^[A-Za-z_][A-Za-z0-9_]*$/.test(x)||!cols.has(x))throw Error("Column is not allowed: "+x);return '"'+x+'"';};
+   const decode=v=>{if(v==="true")return 1;if(v==="false")return 0;return v;};
+   const where=[],bind=[];
+   for(const [key,value] of url.searchParams.entries()){
+    if(["select","order","limit","on_conflict"].includes(key))continue;
+    const col=ident(key),raw=String(value);
+    if(raw.startsWith("not.is.")){const v=raw.slice(7);if(v!=="null")throw Error("Unsupported filter");where.push(col+" IS NOT NULL");}
+    else if(raw.startsWith("is.")){const v=raw.slice(3);if(v==="null")where.push(col+" IS NULL");else if(v==="true"||v==="false"){where.push(col+" = ?");bind.push(decode(v));}else throw Error("Unsupported is filter");}
+    else if(raw.startsWith("in.(")&&raw.endsWith(")")){const vals=raw.slice(4,-1).split(",");if(!vals.length||vals.length>100)throw Error("Invalid IN filter");where.push(col+" IN ("+vals.map(()=>"?").join(",")+")");bind.push(...vals.map(decode));}
+    else {const dot=raw.indexOf(".");if(dot<1)throw Error("Invalid filter");const op=raw.slice(0,dot),v=decode(raw.slice(dot+1)),ops={eq:"=",neq:"<>",gt:">",gte:">=",lt:"<",lte:"<="};if(!ops[op])throw Error("Unsupported filter operator");where.push(col+" "+ops[op]+" ?");bind.push(v);}
+   }
+   const whereSql=where.length?" WHERE "+where.join(" AND "):"";
+   const pref=String(b.prefer||"");
+   if(method==="GET"){
+    let select=String(url.searchParams.get("select")||"*"),relation=null;
+    const rel=select.match(/,?([A-Za-z_][A-Za-z0-9_]*):([A-Za-z_][A-Za-z0-9_]*)\(([^)]*)\)/);
+    if(rel){if(table!=="amc_contracts"||rel[1]!=="sites"||rel[2]!=="sites")return err("Unsupported relation select");const fields=rel[3].split(",").map(x=>{if(!["site_name","address","contact_email"].includes(x))throw Error("Relation column is not allowed");return x;});relation=fields;select=select.replace(rel[0],"");}
+    const selected=select==="*"?"*":select.split(",").map(x=>ident(x.trim())).join(",");
+    let sql="SELECT "+selected+" FROM \""+table+"\""+whereSql;
+    const order=url.searchParams.get("order");if(order){const pieces=order.split(",").map(x=>{const [field,direction]=x.split(".");return ident(field)+" "+(direction==="desc"?"DESC":"ASC");});sql+=" ORDER BY "+pieces.join(",");}
+    const limit=Math.max(1,Math.min(5000,Number(url.searchParams.get("limit")||100)));sql+=" LIMIT "+limit;
+    const result=await env.DB.prepare(sql).bind(...bind).all();
+    const rows=result.results||[];
+    for(const row of rows){for(const k of ["tags"]){if(typeof row[k]==="string"&&row[k].startsWith("[")){try{row[k]=JSON.parse(row[k]);}catch{}}}}
+    if(relation&&rows.length){const ids=[...new Set(rows.map(x=>x.site_id).filter(Boolean))];if(ids.length){const sites=await env.DB.prepare("SELECT id,"+relation.map(x=>'"'+x+'"').join(",")+" FROM sites WHERE id IN ("+ids.map(()=>"?").join(",")+")").bind(...ids).all();const byId=new Map((sites.results||[]).map(x=>[x.id,x]));for(const row of rows)row.sites=byId.get(row.site_id)||null;}else for(const row of rows)row.sites=null;}
+    return out(rows);
+   }
+   if(method==="POST"){
+    const body=b.body;if(!body||typeof body!=="object"||Array.isArray(body))return err("Object body required");
+    const insertBody={...body};if(cols.has("id")&&!insertBody.id&&["whatsapp_broadcast_contacts","whatsapp_sales_leads","technician_sos_alerts"].includes(table))insertBody.id=uuid();const keys=Object.keys(insertBody);if(!keys.length||keys.length>60)return err("Invalid insert fields");
+    const fields=keys.map(ident),values=keys.map(k=>Array.isArray(insertBody[k])?JSON.stringify(insertBody[k]):insertBody[k]);
+    const conflict=String(url.searchParams.get("on_conflict")||"").split(",").filter(Boolean);
+    for(const x of conflict)ident(x);
+    const ignore=pref.includes("resolution=ignore-duplicates");
+    let sql="INSERT "+(ignore?"OR IGNORE ":"")+"INTO \""+table+"\" ("+fields.join(",")+") VALUES ("+keys.map(()=>"?").join(",")+")";
+    if(conflict.length&&!ignore){const updates=keys.filter(k=>!conflict.includes(k));if(updates.length)sql+=" ON CONFLICT ("+conflict.map(ident).join(",")+") DO UPDATE SET "+updates.map(k=>ident(k)+"=excluded."+ident(k)).join(",");else sql+=" ON CONFLICT ("+conflict.map(ident).join(",")+") DO NOTHING";}
+    else if(conflict.length&&ignore)sql+=" ON CONFLICT ("+conflict.map(ident).join(",")+") DO NOTHING";
+    const result=await env.DB.prepare(sql).bind(...values).run();
+    if(pref.includes("return=representation")){const key=conflict.length?conflict:keys.filter(k=>k==="id"||k==="phone"||k==="file_name");if(key.length){const filters=key.map(k=>'"'+k+'"=?').join(" AND "),vals=key.map(k=>values[keys.indexOf(k)]);const row=await env.DB.prepare("SELECT * FROM \""+table+"\" WHERE "+filters+" LIMIT 1").bind(...vals).first();return out(row?[row]:[]);}}
+    return out(null);
+   }
+   if(method==="PATCH"){
+    const body=b.body;if(!body||typeof body!=="object"||Array.isArray(body))return err("Object body required");
+    const keys=Object.keys(body);if(!keys.length||!where.length)return err("PATCH requires fields and filters");
+    const sets=keys.map(k=>ident(k)+"=?").join(",");
+    const values=keys.map(k=>Array.isArray(body[k])?JSON.stringify(body[k]):body[k]);
+    const result=await env.DB.prepare("UPDATE \""+table+"\" SET "+sets+whereSql).bind(...values,...bind).run();
+    if(pref.includes("return=representation")){const rows=await env.DB.prepare("SELECT * FROM \""+table+"\""+whereSql+" LIMIT 100").bind(...bind).all();return out(rows.results||[]);}
+    return out(null);
+   }
   }
   return err("Unsupported WhatsApp action",404);
  }

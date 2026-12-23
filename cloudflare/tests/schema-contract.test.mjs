@@ -69,3 +69,4 @@ test('OpenWA Docker Compose no longer injects Supabase service-role credentials'
   assert.match(openwaCompose, /WHATSAPP_SERVICE_TOKEN/);
   assert.doesNotMatch(openwaCompose, /SUPABASE_URL|SUPABASE_SERVICE_ROLE_KEY/);
 });
+
