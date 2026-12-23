@@ -37,3 +37,14 @@ test('WhatsApp auth secrets remain on the persistent local volume', () => {
   assert.doesNotMatch(bot, /\.then\(\(\) => syncAuthToSupabase\(\)\)/)
   assert.match(compose, /WHATSAPP_SERVICE_TOKEN/)
 })
+
+test('D1 migration includes all WhatsApp sales automation tables and safeguards', () => {
+  const migration = readFileSync(new URL('../migrations/0008_whatsapp_sales_automation.sql', import.meta.url), 'utf8')
+  for (const table of ['whatsapp_sales_leads', 'sales_followups', 'sales_offers', 'sales_offer_deliveries']) {
+    assert.match(migration, new RegExp('CREATE TABLE IF NOT EXISTS ' + table))
+    assert.match(worker, new RegExp('"' + table + '"'))
+  }
+  assert.match(migration, /owner_approved=1 AND consent_verified=1/)
+  assert.match(migration, /status <> 'active' OR owner_approved=1/)
+  assert.match(migration, /PRIMARY KEY \(offer_id,phone\)/)
+})
