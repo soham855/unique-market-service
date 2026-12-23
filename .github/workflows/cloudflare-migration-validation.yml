@@ -1,6 +1,14 @@
 name: Cloudflare migration Flutter validation
 
 on:
+  pull_request:
+    branches:
+      - cloudflare/meta-worker-source-sync
+    paths:
+      - 'cloudflare/**'
+      - 'flutter_app/**'
+      - 'whatsapp-bot/**'
+      - '.github/workflows/cloudflare-migration-validation.yml'
   push:
     branches:
       - cloudflare/migration-phase-1
