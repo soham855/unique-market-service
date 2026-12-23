@@ -70,3 +70,10 @@ test('OpenWA Docker Compose no longer injects Supabase service-role credentials'
   assert.doesNotMatch(openwaCompose, /SUPABASE_URL|SUPABASE_SERVICE_ROLE_KEY/);
 });
 
+
+test('Firebase identity requires phone provider and one exact unique profile match', () => {
+  assert.match(worker, /c\.firebase\?\.sign_in_provider!=="phone"/);
+  assert.match(worker, /substr\(replace\(replace\(replace\(replace\(replace\(phone/);
+  assert.match(worker, /matches\.results\.length!==1/);
+  assert.doesNotMatch(worker, /LIKE \? LIMIT 1/);
+});
