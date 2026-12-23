@@ -19,9 +19,12 @@ async function verify(token){
 const d10=x=>String(x||"").replace(/\D/g,"").slice(-10);
 async function auth(req,env){
  const a=req.headers.get("Authorization")||"";if(!a.startsWith("Bearer "))throw Error("Sign in required");
- const c=await verify(a.slice(7)),phone=c.phone_number||"",n=d10(phone);if(!n)throw Error("Verified mobile required");
- const profile=await env.DB.prepare("SELECT id,full_name,phone,role FROM profiles WHERE replace(replace(replace(replace(replace(phone,'+',''),' ',''),'-',''),'(',''),')','') LIKE ? LIMIT 1").bind("%"+n).first();
- if(!profile)throw Error("Mobile number is not registered");
+ const c=await verify(a.slice(7)),phone=c.phone_number||"",n=d10(phone);
+ if(!n||c.firebase?.sign_in_provider!=="phone")throw Error("Verified phone sign-in required");
+ const matches=await env.DB.prepare("SELECT id,full_name,phone,role FROM profiles WHERE substr(replace(replace(replace(replace(replace(phone,'+',''),' ',''),'-',''),'(',''),')',''),-10)=? LIMIT 2").bind(n).all();
+ if(!matches.results?.length)throw Error("Mobile number is not registered");
+ if(matches.results.length!==1)throw Error("Mobile number matches multiple profiles; administrator must resolve duplicate records");
+ const profile=matches.results[0];
  return {claims:c,profile,role:String(profile.role||"").toLowerCase()};
 }
 async function customer(env,u){return env.DB.prepare("SELECT * FROM customers WHERE profile_id=? OR user_id=? LIMIT 1").bind(u.profile.id,u.profile.id).first();}

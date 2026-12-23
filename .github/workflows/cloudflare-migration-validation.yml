@@ -1,10 +1,19 @@
 name: Cloudflare migration Flutter validation
 
 on:
+  pull_request:
+    branches:
+      - cloudflare/meta-worker-source-sync
+    paths:
+      - 'cloudflare/**'
+      - 'flutter_app/**'
+      - 'whatsapp-bot/**'
+      - '.github/workflows/cloudflare-migration-validation.yml'
   push:
     branches:
       - cloudflare/migration-phase-1
       - cloudflare/baileys-d1-lease
+      - cloudflare/meta-worker-source-sync
     paths:
       - 'flutter_app/**'
       - 'cloudflare/**'
@@ -26,6 +35,9 @@ jobs:
       - name: Validate Cloudflare Worker JavaScript syntax
         working-directory: .
         run: node --check cloudflare/worker.js
+      - name: Validate Meta WhatsApp Worker JavaScript syntax
+        working-directory: .
+        run: node --check cloudflare/meta-webhook.js
       - name: Validate OpenWA bridge JavaScript syntax
         working-directory: .
         run: node --check whatsapp-bot/openwa-bridge.mjs
