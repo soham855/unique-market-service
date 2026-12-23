@@ -49,6 +49,10 @@ async function run(req,env){
  const u=new URL(req.url),p=u.pathname.replace(/\/+$/,"")||"/",m=req.method;
  if(m==="OPTIONS")return new Response(null,{status:204,headers:CORS});
  if(p==="/health"&&m==="GET"){const h=await env.DB.prepare("SELECT status FROM app_health WHERE id=1").first();return out({ok:true,service:"Unique Market API",database:true,storage:!!env.FILES,status:h?.status||"unknown"});}
+ if(p==="/v1/public/reviews"&&m==="GET"){
+  const r=await env.DB.prepare("SELECT nullif(trim(c.name),'') AS customer_name,sf.rating,substr(trim(sf.comment),1,500) AS feedback,sf.created_at FROM service_feedback sf JOIN customers c ON c.id=sf.customer_id WHERE sf.rating>=4 AND sf.publish_to_website=1 AND trim(COALESCE(sf.comment,''))<>'' AND trim(COALESCE(c.name,''))<>'' ORDER BY sf.created_at DESC LIMIT 12").all();
+  return out({ok:true,data:r.results||[]});
+ }
  if(p==="/_internal/legacy-storage-copy"&&m==="POST"){
   const expected=env.MIGRATION_SECRET||"",provided=req.headers.get("X-Migration-Secret")||"";
   if(!expected)return err("Migration endpoint is locked: configure MIGRATION_SECRET",503);
