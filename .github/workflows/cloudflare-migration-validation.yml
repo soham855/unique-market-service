@@ -14,6 +14,7 @@ on:
       - cloudflare/migration-phase-1
       - cloudflare/baileys-d1-lease
       - cloudflare/meta-worker-source-sync
+      - cloudflare/web-attachment-api
     paths:
       - 'flutter_app/**'
       - 'cloudflare/**'

@@ -77,3 +77,16 @@ test('Firebase identity requires phone provider and one exact unique profile mat
   assert.match(worker, /matches\.results\.length!==1/);
   assert.doesNotMatch(worker, /LIKE \? LIMIT 1/);
 });
+
+test('Complaint attachment API scopes upload, list and download to complaint ownership', () => {
+  assert.match(worker, /async function complaintAccess\(env,a,id\)/);
+  assert.match(worker, /row\.customer_id===cu\.id/);
+  assert.match(worker, /row\.technician_id===a\.profile\.id/);
+  assert.match(worker, /\/v1\\\/complaints\\\/\(\[0-9a-f-\]\{36\}\)\\\/attachments/);
+  assert.match(worker, /complaint-attachments\/"\+a\.profile\.id\+"\/"\+ca\[1\]/);
+  assert.match(worker, /total>maxBytes/);
+  assert.match(worker, /await env\.FILES\.delete\(key\)/);
+  assert.match(worker, /async function readLimitedBody\(req,maxBytes\)/);
+  assert.match(worker, /readLimitedBody\(req,10\*1024\*1024\)/);
+  assert.match(worker, /SELECT file_path,file_name,mime_type FROM complaint_attachments WHERE id=\? AND complaint_id=\?/);
+});
