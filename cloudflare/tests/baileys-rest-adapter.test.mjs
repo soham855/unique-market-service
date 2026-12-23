@@ -31,10 +31,11 @@ test('Baileys uses Cloudflare for data access and keeps Supabase only as explici
 })
 
 test('WhatsApp auth secrets remain on the persistent local volume', () => {
+  assert.match(compose, /env_file:\s*\n\s*- \.env\.whatsapp/)
   assert.match(compose, /unique-market-wa-auth:\/app\/whatsapp-bot\/auth_info/)
   assert.doesNotMatch(bot, /restoreAuthFromSupabase|syncAuthToSupabase|scheduleAuthSync|authSyncTimer/)
   assert.doesNotMatch(bot, /\.then\(\(\) => syncAuthToSupabase\(\)\)/)
-  assert.match(compose, /WHATSAPP_SERVICE_TOKEN/)
+  assert.match(envExample, /WHATSAPP_SERVICE_TOKEN=/)
 })
 
 test('D1 migration includes all WhatsApp sales automation tables and safeguards', () => {
