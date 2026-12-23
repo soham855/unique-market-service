@@ -382,3 +382,13 @@ The repository is public. A credential-like NVIDIA API key was present in the tr
 The latest Cloudflare migration Flutter validation workflow passed at commit `c2d2fc11266af2d4590188c0fbb8f3e0d6d45a5b`; the subsequent `.env.example`-only cleanup did not trigger that workflow. The unrelated auto-heal monitor run did not expose any workflow jobs in the GitHub Actions API response, so its failure is not diagnosed by this audit.
 
 The migration remains not cutover-ready: React web identity still lacks a registered Firebase web app and a verified Admin phone identity; browser modules still use Supabase directly; 19 legacy PDFs remain uncopied because source reads return HTTP 402; Meta WhatsApp has historical webhook activity but no current end-to-end test; VPS runtime remains intentionally untouched. No production DNS, Supabase shutdown, or user data deletion is authorized by this status note.
+
+
+## Verified partial implementation follow-up (2026-12-24)
+
+Two isolated web-parity changes are now proposed and validated on separate draft pull requests:
+
+- PR #41 (`cloudflare/web-attachment-api`) adds complaint-scoped D1/R2 attachment list/upload/download endpoints. Access is checked against customer ownership, technician assignment, or Admin role. Upload object keys are generated server-side, MIME types are allow-listed, the body is streamed with a 10 MB cap, and a failed metadata insert removes the just-uploaded R2 object. GitHub Actions passed Worker syntax, schema-contract tests, Flutter analysis and tests at head `4823d4c9c7e8b9783bdfb4cc85b85a24f153208f`. React callers are not switched yet because they still use Supabase Auth.
+- PR #42 (`cloudflare/public-reviews-api`) adds a public read-only D1 endpoint and moves the public landing page's review loader off the Supabase RPC. It preserves the existing publish flag, 4+ rating threshold, non-empty name/comment, 500-character comment cap and latest-12 limit. GitHub Actions passed at head `25142c9f42b91fe015eb4e0ffe64aa56975c8bf9`; the Vercel preview for the custom-domain project returned HTTP 200 and its deployment state is READY. The API endpoint itself is not active in production until the Worker change is deployed.
+
+Both pull requests remain draft and neither has been deployed to production. The API Worker has not been updated by these PRs, and the React authenticated portal still depends on Supabase. This is incremental parity work, not a completed migration or cutover.
