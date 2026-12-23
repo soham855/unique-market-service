@@ -27,6 +27,7 @@ test('Inbound WhatsApp events are deduplicated and persisted before acknowledgem
 
 test('Customer inquiry flow persists lead and records office alert delivery status', () => {
   assert.match(worker, /INSERT INTO whatsapp_leads/);
+  assert.match(worker, /String\(random%1000000\)\.padStart\(6,"0"\)/);
   assert.match(worker, /INSERT INTO whatsapp_office_alerts/);
   assert.match(worker, /UPDATE whatsapp_office_alerts SET status/);
   assert.match(worker, /graph\.facebook\.com/);
