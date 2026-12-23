@@ -85,6 +85,8 @@ test('Complaint attachment API scopes upload, list and download to complaint own
   assert.match(worker, /\/v1\\\/complaints\\\/\(\[0-9a-f-\]\{36\}\)\\\/attachments/);
   assert.match(worker, /complaint-attachments\/"\+a\.profile\.id\+"\/"\+ca\[1\]/);
   assert.match(worker, /bytes\.byteLength>10\*1024\*1024/);
-  assert.match(worker, /DELETE FROM complaint_attachments WHERE id=\?/);
+  assert.match(worker, /await env\.FILES\.delete\(key\)/);
+  assert.match(worker, /async function readLimitedBody\(req,maxBytes\)/);
+  assert.match(worker, /readLimitedBody\(req,10\*1024\*1024\)/);
   assert.match(worker, /SELECT file_path,file_name,mime_type FROM complaint_attachments WHERE id=\? AND complaint_id=\?/);
 });
