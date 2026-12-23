@@ -36,7 +36,6 @@ const BANK_AMC_RESEND_API_KEY = String(process.env.BANK_AMC_RESEND_API_KEY || ''
 const BANK_AMC_EMAIL_FROM = String(process.env.BANK_AMC_EMAIL_FROM || '').trim()
 const EVENT_POLL_MS = Number(process.env.WA_EVENT_POLL_MS || 5000)
 const logger = pino({ level: process.env.WA_LOG_LEVEL || 'silent' })
-let authSyncTimer = null
 let authSyncInFlight = null
 const app = express()
 
@@ -569,22 +568,6 @@ async function releaseWhatsAppLease() {
   }
 }
 
-async function restoreAuthFromSupabase() {
-  // Deliberately disabled: WhatsApp auth secrets must stay on the persistent local Docker volume.
-  return false
-}
-
-const syncedAuthFileHashes = new Map()
-
-async function syncAuthToSupabase() {
-  // Deliberately disabled: do not replicate Baileys credentials to remote databases.
-  return
-}
-
-function scheduleAuthSync() {
-  clearTimeout(authSyncTimer)
-  authSyncTimer = setTimeout(() => syncAuthToSupabase().catch(() => {}), 1500)
-}
 
 function authorized(req) {
   return Boolean(WA_API_SECRET) && req.get('x-wa-api-key') === WA_API_SECRET
