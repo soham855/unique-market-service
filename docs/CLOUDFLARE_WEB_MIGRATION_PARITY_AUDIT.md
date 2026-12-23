@@ -392,3 +392,8 @@ Two isolated web-parity changes are now proposed and validated on separate draft
 - PR #42 (`cloudflare/public-reviews-api`) adds a public read-only D1 endpoint and moves the public landing page's review loader off the Supabase RPC. It preserves the existing publish flag, 4+ rating threshold, non-empty name/comment, 500-character comment cap and latest-12 limit. GitHub Actions passed at head `25142c9f42b91fe015eb4e0ffe64aa56975c8bf9`; the Vercel preview for the custom-domain project returned HTTP 200 and its deployment state is READY. The API endpoint itself is not active in production until the Worker change is deployed.
 
 Both pull requests remain draft and neither has been deployed to production. The API Worker has not been updated by these PRs, and the React authenticated portal still depends on Supabase. This is incremental parity work, not a completed migration or cutover.
+
+
+### Public-review data parity note
+
+A read-only production D1 count after the PR #42 implementation found one `service_feedback` row, one positive rating, and zero rows explicitly marked `publish_to_website=1` with a non-empty comment. The new endpoint therefore returns an empty list today, matching the existing RPC's publication gate; it must not expose the unapproved feedback row. Publishing a review remains an explicit Admin action, not part of migration.
