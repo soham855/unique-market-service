@@ -373,3 +373,12 @@ This confirms that at least one still-running Node integration continues calling
 The PDF migration remains independently blocked: production D1 still reports 19 manifest entries / 107,648 bytes, copied count 0, and the migration record contains the first source-object HTTP 402 failure. The API Worker has no `MIGRATION_SECRET` binding. These blockers are separate from the Meta Cloud API webhook, whose secrets are configured.
 
 This was a read-only log/D1/configuration check and documentation update. No Supabase data/schema, Cloudflare resources, Worker deployment, DNS, secrets, or VPS files were changed.
+
+
+## Repository credential exposure follow-up (2026-12-24)
+
+The repository is public. A credential-like NVIDIA API key was present in the tracked `.env.example` on the Meta Worker source branch. The current branch head now replaces it with `YOUR_NVIDIA_API_KEY` (commit `ac59577dac8a7ee6b68d814f31f4d9ccdc43caf0`). This edit does not remove the value from Git history. Treat the old value as compromised and revoke/rotate it in the NVIDIA provider console; no provider-side rotation or history rewrite was performed. The key value is intentionally not reproduced here.
+
+The latest Cloudflare migration Flutter validation workflow passed at commit `c2d2fc11266af2d4590188c0fbb8f3e0d6d45a5b`; the subsequent `.env.example`-only cleanup did not trigger that workflow. The unrelated auto-heal monitor run did not expose any workflow jobs in the GitHub Actions API response, so its failure is not diagnosed by this audit.
+
+The migration remains not cutover-ready: React web identity still lacks a registered Firebase web app and a verified Admin phone identity; browser modules still use Supabase directly; 19 legacy PDFs remain uncopied because source reads return HTTP 402; Meta WhatsApp has historical webhook activity but no current end-to-end test; VPS runtime remains intentionally untouched. No production DNS, Supabase shutdown, or user data deletion is authorized by this status note.
