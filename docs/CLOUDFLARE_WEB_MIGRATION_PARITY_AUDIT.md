@@ -363,3 +363,13 @@ The Flutter Firebase options explicitly reject web initialization. The repositor
 6. Keep Supabase as rollback until all browser roles and critical workflows pass real-device/browser acceptance tests.
 
 This is a read-only source/configuration recheck plus documentation update. No user records, Supabase schema/data, Cloudflare D1/R2 objects, Worker secrets/bindings, production deployments, DNS, or VPS session files were changed.
+
+### Supabase API 402 retry pressure (read-only logs, 2026-12-24)
+
+The Supabase project metadata currently reports `ACTIVE_HEALTHY`, but the last-24-hour edge-log aggregation shows **8,476 HTTP 402 responses** for `POST /rest/v1/rpc/acquire_whatsapp_bot_lease` between 2026-12-22 18:42 UTC and 2026-12-23 18:42 UTC. The requests identify a Node client and service-role API-key role; the logs do not expose the response body/reason, so the precise billing/quota cause is not proven by this query.
+
+This confirms that at least one still-running Node integration continues calling the legacy Supabase lease RPC despite the D1 lease implementation existing in source control. The exact process/container cannot be conclusively identified from these log fields alone. Do not assume the VPS migration is live, and do not repeatedly retry Supabase endpoints. Because VPS access is explicitly out of scope, this retry source cannot be stopped or reconfigured from this migration workflow. Keep the existing WhatsApp session untouched; the remaining safe resolution requires a controlled deployment of the D1-backed bot code to its runtime, which is not being performed without the user's VPS boundary changing.
+
+The PDF migration remains independently blocked: production D1 still reports 19 manifest entries / 107,648 bytes, copied count 0, and the migration record contains the first source-object HTTP 402 failure. The API Worker has no `MIGRATION_SECRET` binding. These blockers are separate from the Meta Cloud API webhook, whose secrets are configured.
+
+This was a read-only log/D1/configuration check and documentation update. No Supabase data/schema, Cloudflare resources, Worker deployment, DNS, secrets, or VPS files were changed.
