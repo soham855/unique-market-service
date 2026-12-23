@@ -324,3 +324,42 @@ The Cloudflare Worker service-report OTP path is not ready for production parity
 5. Add isolated Worker/D1 tests for valid, wrong, expired, locked, replayed and concurrent OTP attempts, plus cross-technician access and response/notification leakage checks.
 
 Do not deploy this service-OTP path or cut over the service-report workflow until the migration, secret, delivery channel and isolated tests are in place. This review made no production data/schema, Worker, secret, DNS or WhatsApp-session changes.
+
+## Latest React portal and Cloudflare configuration recheck (2026-12-24)
+
+### Direct Supabase coupling confirmed in the current React source
+
+A targeted source inspection of the current `main` branch confirms that the web portal has not yet moved to the Cloudflare API:
+
+- `src/lib/supabase.js` still constructs the Supabase browser client and owns tab-scoped session persistence.
+- `src/lib/auth.js` still uses Supabase password login, phone OTP signup/verification, and session methods.
+- `src/lib/profile.js` still reads and updates `profiles` through PostgREST.
+- `src/lib/realtime.js` still subscribes to Supabase Postgres Changes.
+- `src/lib/attachments.js` still uploads to Supabase Storage and creates signed URLs.
+- `src/lib/notifications.js` still reads and updates notifications through PostgREST and subscribes to Realtime.
+- Direct Supabase calls remain in `RoleDashboard.jsx`, `AdminModule.jsx`, `BankAmcModule.jsx`, `ComplaintModule.jsx`, `CustomerComplaintModule.jsx`, `TechnicianModule.jsx`, `ServiceReportModule.jsx`, `TechnicianPayment.jsx`, and `CustomerPayment.jsx`.
+- Specific remaining web contracts include generic Admin CRUD, site/branch and Bank AMC visit management, challan/payment settings, service report PDF generation, complaint attachment metadata, and the `cash-payment-otp` Edge Function.
+
+The Flutter Cloudflare branch does not resolve these React dependencies. It has a separate Firebase Phone OTP client and Cloudflare API adapter; the React portal still imports the Supabase browser client directly.
+
+### Web Firebase identity is not ready to switch
+
+The Flutter Firebase options explicitly reject web initialization. The repository contains an Android Firebase app registration for `com.uniquemarket.instantservices`, but no Firebase web app configuration was confirmed. Do not copy the Android app ID into a web client or switch the web login screen to Firebase without registering a proper web app and validating the authorized domains, phone-auth reCAPTCHA flow, existing phone-to-profile mapping, and role resolution.
+
+### Current live Cloudflare blockers
+
+- The live `unique-market-api` Worker secret list is empty. Its D1 `DB` and private R2 `FILES` bindings are present.
+- The deployed Worker contains `POST /_internal/legacy-storage-copy`, but that route fails closed unless `MIGRATION_SECRET` is configured. No such secret is currently present on the API Worker. The GitHub workflow also expects a matching `CLOUDFLARE_MIGRATION_SECRET` Actions secret.
+- The legacy copy route fetches the 19 source PDFs directly from the Supabase public Storage object endpoint, then checks each byte length before writing to R2. Previous source reads returned HTTP 402. Adding the migration secret alone will not remove a Supabase Storage quota/payment block.
+- The Meta WhatsApp Worker is separate from the API Worker. Its four required secrets are configured, and its deployed source uses the inbound webhook's `phone_number_id`, validates Meta HMAC signatures, deduplicates inbound message IDs, persists WhatsApp leads, and sends Graph API replies/office alerts. A real inbound/outbound test and delivery callback are still required before calling it live-verified.
+
+### Safe next implementation sequence
+
+1. Register a dedicated Firebase web app in the existing Firebase project and supply its public web config through the approved deployment environment; retain Supabase login until OTP and role-mapping tests pass.
+2. Add a browser Cloudflare API client using Firebase ID tokens, then migrate profile and notification reads behind explicit endpoints.
+3. Replace each direct Supabase feature in isolation; start with customer complaints and private attachments, then technician reports/payments, Admin CRUD, and Bank AMC.
+4. Add explicit Worker endpoints for missing contracts before changing their React callers. Do not build a generic unrestricted PostgREST proxy for the browser.
+5. Establish a quota-safe export path for the 19 PDFs, verify all 19 object checksums in R2, and only then change report links.
+6. Keep Supabase as rollback until all browser roles and critical workflows pass real-device/browser acceptance tests.
+
+This is a read-only source/configuration recheck plus documentation update. No user records, Supabase schema/data, Cloudflare D1/R2 objects, Worker secrets/bindings, production deployments, DNS, or VPS session files were changed.
