@@ -28,6 +28,14 @@ async function auth(req,env){
  return {claims:c,profile,role:String(profile.role||"").toLowerCase()};
 }
 async function customer(env,u){return env.DB.prepare("SELECT * FROM customers WHERE profile_id=? OR user_id=? LIMIT 1").bind(u.profile.id,u.profile.id).first();}
+async function complaintAccess(env,a,id){
+ const row=await env.DB.prepare("SELECT id,customer_id,technician_id FROM complaints WHERE id=?").bind(id).first();
+ if(!row)return {exists:false,allowed:false};
+ if(a.role==="admin")return {exists:true,allowed:true,row};
+ if(a.role==="technician")return {exists:true,allowed:row.technician_id===a.profile.id,row};
+ if(a.role==="customer"){const cu=await customer(env,a);return {exists:true,allowed:!!cu&&row.customer_id===cu.id,row};}
+ return {exists:true,allowed:false,row};
+}
 const uuid=()=>crypto.randomUUID();
 function technicianEvidenceKey(key,uid,complaintId){const parts=String(key||"").split("/");return parts.length===3&&parts[0]===uid&&parts[1]===complaintId&&/^(before|after|signature)_\d{10,}\.(jpg|png)$/.test(parts[2]);}
 async function paymentOtpHash(secret,paymentId,otp){const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);const sig=await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(paymentId+":"+otp));return Array.from(new Uint8Array(sig),b=>b.toString(16).padStart(2,"0")).join("");}
@@ -248,6 +256,42 @@ async function run(req,env){
  if(p==="/v1/device-tokens"&&m==="POST"){const b=await req.json(),token=String(b.token||"").trim(),platform=String(b.platform||"other");if(!token||token.length>4096)return err("Invalid device token");await env.DB.prepare("INSERT INTO push_tokens (id,user_id,token,platform,created_at) VALUES (?,?,?,?,?) ON CONFLICT(user_id,token) DO UPDATE SET platform=excluded.platform").bind(uuid(),a.profile.id,token,platform,new Date().toISOString()).run();return out({ok:true});}
  if(p==="/v1/device-tokens"&&m==="DELETE"){const b=await req.json().catch(()=>({}));await env.DB.prepare("DELETE FROM push_tokens WHERE user_id=? AND token=?").bind(a.profile.id,String(b.token||"")).run();return out({ok:true});}
  if(p==="/v1/notifications"&&m==="GET"){const r=await env.DB.prepare("SELECT id,type,title,message,complaint_id,read_at,created_at FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 100").bind(a.profile.id).all();return out({ok:true,data:r.results||[]});}
+ const ca=p.match(/^\/v1\/complaints\/([0-9a-f-]{36})\/attachments$/i);
+ if(ca&&(m==="GET"||m==="POST")){
+  const access=await complaintAccess(env,a,ca[1]);
+  if(!access.exists)return err("Complaint not found",404);
+  if(!access.allowed)return err("Complaint access denied",403);
+  if(m==="GET"){
+   const r=await env.DB.prepare("SELECT id,file_path,file_name,mime_type,file_size,created_at FROM complaint_attachments WHERE complaint_id=? ORDER BY created_at DESC LIMIT 50").bind(ca[1]).all();
+   return out({ok:true,data:r.results||[]});
+  }
+  const type=(req.headers.get("Content-Type")||"").split(";")[0].trim().toLowerCase();
+  if(!["image/jpeg","image/png","image/webp","video/mp4","application/pdf"].includes(type))return err("Unsupported attachment type",415);
+  const declared=Number(req.headers.get("Content-Length")||0);
+  if(declared>10*1024*1024)return err("File exceeds 10 MB",413);
+  const bytes=await req.arrayBuffer();
+  if(!bytes.byteLength||bytes.byteLength>10*1024*1024)return err("Attachment must be between 1 byte and 10 MB",413);
+  const rawName=String(u.searchParams.get("file_name")||"attachment").slice(0,255);
+  const safeName=rawName.replace(/[^a-zA-Z0-9._-]/g,"_").slice(0,120)||"attachment";
+  const id=uuid(),now=new Date().toISOString(),key="complaint-attachments/"+a.profile.id+"/"+ca[1]+"/"+id+"-"+safeName;
+  await env.FILES.put(key,bytes,{httpMetadata:{contentType:type},customMetadata:{uploadedBy:a.profile.id,complaintId:ca[1]}});
+  try{
+   await env.DB.prepare("INSERT INTO complaint_attachments (id,complaint_id,file_path,file_type,created_at,uploaded_by,file_name,mime_type,file_size) VALUES (?,?,?,?,?,?,?,?,?)").bind(id,ca[1],key,type,now,a.profile.id,rawName,type,bytes.byteLength).run();
+  }catch(e){await env.FILES.delete(key);throw e;}
+  return out({ok:true,data:{id,complaint_id:ca[1],file_path:key,file_name:rawName,mime_type:type,file_size:bytes.byteLength,created_at:now}},201);
+ }
+ const caf=p.match(/^\/v1\/complaints\/([0-9a-f-]{36})\/attachments\/([0-9a-f-]{36})$/i);
+ if(caf&&m==="GET"){
+  const access=await complaintAccess(env,a,caf[1]);
+  if(!access.exists)return err("Complaint not found",404);
+  if(!access.allowed)return err("Complaint access denied",403);
+  const file=await env.DB.prepare("SELECT file_path,file_name,mime_type FROM complaint_attachments WHERE id=? AND complaint_id=?").bind(caf[2],caf[1]).first();
+  if(!file)return err("Attachment not found",404);
+  const obj=await env.FILES.get(file.file_path);
+  if(!obj)return err("Attachment content is not present in Cloudflare R2",404);
+  const safeName=String(file.file_name||"attachment").replace(/[^a-zA-Z0-9._-]/g,"_").slice(0,120)||"attachment";
+  return new Response(obj.body,{status:200,headers:{...CORS,"Content-Type":file.mime_type||obj.httpMetadata?.contentType||"application/octet-stream","Content-Disposition":"inline; filename=\""+safeName+"\"","X-Content-Type-Options":"nosniff","Cache-Control":"private, no-store"}});
+ }
  if(p==="/v1/files"&&m==="GET"){const key=String(u.searchParams.get("key")||"");if(!key||key.length>300||key.includes("..")||key.startsWith("/"))return err("Invalid file key");let allowed=a.role==="admin";if(a.role==="technician")allowed=key.startsWith(a.claims.sub+"/");if(a.role==="customer"){const cu=await customer(env,a);if(cu){const own=await env.DB.prepare("SELECT sr.id FROM service_reports sr JOIN complaints co ON co.id=sr.complaint_id WHERE co.customer_id=? AND (sr.before_photo_url=? OR sr.after_photo_url=? OR sr.customer_signature=?) LIMIT 1").bind(cu.id,key,key,key).first();allowed=!!own;}}if(!allowed)return err("File access denied",403);const obj=await env.FILES.get(key);if(!obj)return err("File not found",404);return new Response(obj.body,{status:200,headers:{...CORS,"Content-Type":obj.httpMetadata?.contentType||"application/octet-stream","Cache-Control":"private, no-store"}});}
  if(p==="/v1/files"&&m==="POST"){if(!["technician","admin"].includes(a.role))return err("Technician/admin access required",403);const key=String(u.searchParams.get("key")||"");if(!key||key.length>300||key.includes("..")||key.startsWith("/"))return err("Invalid file key");const type=req.headers.get("Content-Type")||"";if(!/^(image\/(jpeg|png|webp)|application\/pdf)$/.test(type))return err("Unsupported file type",415);if(a.role==="technician"){const parts=key.split("/");if(parts.length!==3||parts[0]!==a.claims.sub||! /^[0-9a-f-]{36}$/i.test(parts[1])||! /^(before|after|signature)_\d{10,}\.(jpg|png)$/.test(parts[2]))return err("Technician evidence key must be scoped to your UID and assigned complaint",403);const assigned=await env.DB.prepare("SELECT id FROM complaints WHERE id=? AND technician_id=?").bind(parts[1],a.profile.id).first();if(!assigned)return err("Complaint is not assigned to this technician",403);if((parts[2].endsWith(".png")&&type!=="image/png")||(parts[2].endsWith(".jpg")&&type!=="image/jpeg"))return err("File extension and content type do not match",415);}const bytes=await req.arrayBuffer();if(bytes.byteLength>10*1024*1024)return err("File exceeds 10 MB",413);await env.FILES.put(key,bytes,{httpMetadata:{contentType:type},customMetadata:{uploadedBy:a.profile.id}});return out({ok:true,key,size:bytes.byteLength},201);}
 
