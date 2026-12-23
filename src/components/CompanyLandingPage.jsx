@@ -1,7 +1,7 @@
 import React,{useEffect,useState} from 'react'
-import {supabase} from '../lib/supabase'
 
 const PHONE='7350060071'
+const PUBLIC_API=(import.meta.env.VITE_CLOUDFLARE_API_URL||'https://unique-market-api.uniquemarket-amc.workers.dev').replace(/\/+$/,'')
 const ADDRESS='Station Road, Hotel Rajdoot, Ichalkaranji, Maharashtra'
 const WHATSAPP_TEXT='मला सीसीटीव्ही/सर्व्हिस कोटेशन हवे आहे'
 const localPages=[
@@ -39,12 +39,20 @@ export default function CompanyLandingPage(){
  useEffect(()=>{
   let active=true
   const loadReviews=async()=>{
-   if(!supabase){if(active){setReviewsError(true);setReviewsLoading(false)}return}
-   const {data,error}=await supabase.rpc('get_public_service_reviews')
-   if(!active)return
-   if(error)setReviewsError(true)
-   else{setPublicReviews(data||[]);setReviewsError(false)}
-   setReviewsLoading(false)
+   try{
+    const response=await fetch(PUBLIC_API+'/v1/public/reviews',{headers:{Accept:'application/json'}})
+    if(!response.ok)throw new Error('Public reviews request failed')
+    const result=await response.json()
+    if(!result?.ok||!Array.isArray(result.data))throw new Error('Invalid public reviews response')
+    if(!active)return
+    setPublicReviews(result.data)
+    setReviewsError(false)
+   }catch{
+    if(!active)return
+    setReviewsError(true)
+   }finally{
+    if(active)setReviewsLoading(false)
+   }
   }
   loadReviews()
   const timer=setInterval(loadReviews,30000)
