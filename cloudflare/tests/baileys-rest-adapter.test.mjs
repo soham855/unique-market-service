@@ -32,8 +32,7 @@ test('Baileys uses Cloudflare for data access and keeps Supabase only as explici
 
 test('WhatsApp auth secrets remain on the persistent local volume', () => {
   assert.match(compose, /unique-market-wa-auth:\/app\/whatsapp-bot\/auth_info/)
-  assert.match(bot, /async function restoreAuthFromSupabase\(\) \{\s*\/\/ Deliberately disabled/)
-  assert.match(bot, /async function syncAuthToSupabase\(\) \{\s*\/\/ Deliberately disabled/)
+  assert.doesNotMatch(bot, /restoreAuthFromSupabase|syncAuthToSupabase|scheduleAuthSync|authSyncTimer/)
   assert.doesNotMatch(bot, /\.then\(\(\) => syncAuthToSupabase\(\)\)/)
   assert.match(compose, /WHATSAPP_SERVICE_TOKEN/)
 })
